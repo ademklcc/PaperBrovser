@@ -12,8 +12,13 @@ import android.graphics.Bitmap
 import android.graphics.Color
 import android.net.Uri
 import android.os.Bundle
+import android.provider.MediaStore
 import android.text.InputType
+import android.view.MotionEvent
 import android.view.View
+import androidx.core.content.FileProvider
+import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
+import java.io.File
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.webkit.WebResourceRequest
@@ -52,6 +57,7 @@ import java.util.Locale
 
 class MainActivity : AppCompatActivity() {
 
+    private lateinit var swipeRefresh: SwipeRefreshLayout
     private lateinit var webContainer: FrameLayout
     private lateinit var urlInput: EditText
     private lateinit var statusText: TextView
@@ -64,6 +70,7 @@ class MainActivity : AppCompatActivity() {
     private var isDesktopMode = false
     private var defaultUserAgent: String? = null
     private var filePathCallback: ValueCallback<Array<Uri>>? = null
+    private var cameraPhotoUri: Uri? = null
 
     private val qrLauncher = registerForActivityResult(ScanContract()) { result ->
         val contents = result.contents?.trim()
@@ -73,13 +80,18 @@ class MainActivity : AppCompatActivity() {
     }
 
     private val fileChooserLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-        val uris: Array<Uri>? = if (result.resultCode == RESULT_OK && result.data?.data != null) {
-            arrayOf(result.data!!.data!!)
+        val uris: Array<Uri>? = if (result.resultCode == RESULT_OK) {
+            when {
+                result.data?.data != null -> arrayOf(result.data!!.data!!)
+                cameraPhotoUri != null -> arrayOf(cameraPhotoUri!!)
+                else -> null
+            }
         } else {
             null
         }
         filePathCallback?.onReceiveValue(uris)
         filePathCallback = null
+        cameraPhotoUri = null
     }
 
     private val webView: WebView
@@ -272,6 +284,15 @@ class MainActivity : AppCompatActivity() {
         scheduleDailyDigest(this)
 
         topChrome = findViewById(R.id.topChrome)
+        swipeRefresh = findViewById(R.id.swipeRefresh)
+        swipeRefresh.setColorSchemeColors(Color.parseColor("#181715"))
+        swipeRefresh.setProgressBackgroundColorSchemeColor(Color.parseColor("#F8F6F1"))
+        swipeRefresh.setOnRefreshListener {
+            webView.reload()
+        }
+        swipeRefresh.setOnChildScrollUpCallback { _, _ ->
+            webView.scrollY > 0
+        }
         webContainer = findViewById(R.id.webContainer)
         urlInput = findViewById(R.id.urlInput)
         statusText = findViewById(R.id.statusText)
@@ -347,15 +368,35 @@ class MainActivity : AppCompatActivity() {
             FrameLayout.LayoutParams.MATCH_PARENT
         )
         wv.setBackgroundColor(Color.parseColor("#F2EFE9"))
-        wv.setOnScrollChangeListener { _, _, scrollY, _, oldScrollY ->
+        var lastTouchY = 0f
+        var touchMovedDelta = 0f
+        wv.setOnTouchListener { _, event ->
             if (!isAutoHideToolbar) {
                 if (topChrome.visibility != View.VISIBLE) topChrome.visibility = View.VISIBLE
-                return@setOnScrollChangeListener
+                return@setOnTouchListener false
             }
-            val dy = scrollY - oldScrollY
-            if (dy > 18 && scrollY > 80 && topChrome.visibility == View.VISIBLE) {
-                topChrome.visibility = View.GONE
-            } else if ((dy < -18 || scrollY <= 10) && topChrome.visibility != View.VISIBLE) {
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    lastTouchY = event.y
+                    touchMovedDelta = 0f
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    val dy = event.y - lastTouchY
+                    lastTouchY = event.y
+                    touchMovedDelta += dy
+                    if (touchMovedDelta < -45f && topChrome.visibility == View.VISIBLE) {
+                        topChrome.visibility = View.GONE
+                        touchMovedDelta = 0f
+                    } else if (touchMovedDelta > 45f && topChrome.visibility != View.VISIBLE) {
+                        topChrome.visibility = View.VISIBLE
+                        touchMovedDelta = 0f
+                    }
+                }
+            }
+            false
+        }
+        wv.setOnScrollChangeListener { _, _, scrollY, _, _ ->
+            if (isAutoHideToolbar && scrollY <= 5 && topChrome.visibility != View.VISIBLE) {
                 topChrome.visibility = View.VISIBLE
             }
         }
@@ -386,14 +427,41 @@ class MainActivity : AppCompatActivity() {
             ): Boolean {
                 this@MainActivity.filePathCallback?.onReceiveValue(null)
                 this@MainActivity.filePathCallback = filePathCallback
-                val intent = Intent(Intent.ACTION_GET_CONTENT).apply {
+
+                val cameraIntent = Intent(MediaStore.ACTION_IMAGE_CAPTURE)
+                var takePictureIntent: Intent? = null
+                if (cameraIntent.resolveActivity(packageManager) != null) {
+                    try {
+                        val photoFile = File.createTempFile("bambam_lens_", ".jpg", cacheDir)
+                        val photoUri = FileProvider.getUriForFile(
+                            this@MainActivity,
+                            "$packageName.fileprovider",
+                            photoFile
+                        )
+                        cameraPhotoUri = photoUri
+                        cameraIntent.putExtra(MediaStore.EXTRA_OUTPUT, photoUri)
+                        takePictureIntent = cameraIntent
+                    } catch (_: Exception) {
+                        cameraPhotoUri = null
+                    }
+                }
+
+                val galleryIntent = Intent(Intent.ACTION_GET_CONTENT).apply {
                     addCategory(Intent.CATEGORY_OPENABLE)
                     type = "image/*"
                 }
+                val chooser = Intent(Intent.ACTION_CHOOSER).apply {
+                    putExtra(Intent.EXTRA_INTENT, galleryIntent)
+                    putExtra(Intent.EXTRA_TITLE, "Kamera veya Galeri Seç")
+                    if (takePictureIntent != null) {
+                        putExtra(Intent.EXTRA_INITIAL_INTENTS, arrayOf(takePictureIntent))
+                    }
+                }
                 try {
-                    fileChooserLauncher.launch(Intent.createChooser(intent, "Görsel Seç"))
+                    fileChooserLauncher.launch(chooser)
                 } catch (e: Exception) {
                     this@MainActivity.filePathCallback = null
+                    cameraPhotoUri = null
                     return false
                 }
                 return true
@@ -455,6 +523,7 @@ class MainActivity : AppCompatActivity() {
 
             override fun onPageFinished(view: WebView?, url: String?) {
                 super.onPageFinished(view, url)
+                swipeRefresh.isRefreshing = false
                 applyResponsiveViewport(view)
                 applyPaperScreenCss(view)
                 applyAdBlockCss(view)
@@ -545,8 +614,8 @@ class MainActivity : AppCompatActivity() {
 
     private fun openGoogleLensDialog() {
         val options = arrayOf(
-            "Google Lens Kamerasını Aç",
-            "Tarayıcıda Görsel ile Ara (Google Görseller)"
+            "Google Lens Uygulamasını Aç",
+            "Tarayıcıda Kamera / Görsel ile Ara"
         )
         AlertDialog.Builder(this)
             .setTitle("Google Lens")
@@ -555,7 +624,7 @@ class MainActivity : AppCompatActivity() {
                     val candidates = listOfNotNull(
                         Intent(Intent.ACTION_VIEW, Uri.parse("google://lens")).setPackage("com.google.ar.lens"),
                         Intent(Intent.ACTION_VIEW, Uri.parse("google://lens")).setPackage("com.google.android.googlequicksearchbox"),
-                        Intent(Intent.ACTION_VIEW, Uri.parse("google://lens")),
+                        Intent(Intent.ACTION_VIEW, Uri.parse("https://lens.google.com/")).setPackage("com.google.ar.lens"),
                         Intent().setComponent(ComponentName("com.google.android.googlequicksearchbox", "com.google.android.apps.search.lens.LensActivity")),
                         packageManager.getLaunchIntentForPackage("com.google.ar.lens"),
                         packageManager.getLaunchIntentForPackage("com.google.android.googlequicksearchbox")
@@ -563,14 +632,16 @@ class MainActivity : AppCompatActivity() {
                     var launched = false
                     for (intent in candidates) {
                         try {
-                            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                            startActivity(intent)
-                            launched = true
-                            break
+                            if (intent.resolveActivity(packageManager) != null) {
+                                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                startActivity(intent)
+                                launched = true
+                                break
+                            }
                         } catch (_: Exception) {}
                     }
                     if (!launched) {
-                        Toast.makeText(this, "Google Lens bulunamadı, Google Görseller açılıyor.", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(this, "Cihazda Google Lens uygulaması yok; tarayıcıda görsel arama açılıyor.", Toast.LENGTH_SHORT).show()
                         webView.loadUrl("https://images.google.com/")
                     }
                 } else {

@@ -699,7 +699,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun applyResponsiveViewport(view: WebView?) {
         val desktopVpJs = if (isDesktopMode) {
-            "var vp=document.querySelector('meta[name="viewport"]');if(!vp&&document.head){vp=document.createElement('meta');vp.name='viewport';document.head.appendChild(vp);}if(vp){vp.setAttribute('content','width=1280, initial-scale=0.5, user-scalable=yes');}"
+            "var vp=document.querySelector('meta[name=viewport]');if(!vp&&document.head){vp=document.createElement('meta');vp.name='viewport';document.head.appendChild(vp);}if(vp){vp.setAttribute('content','width=1280, initial-scale=0.5, user-scalable=yes');}"
         } else {
             ""
         }

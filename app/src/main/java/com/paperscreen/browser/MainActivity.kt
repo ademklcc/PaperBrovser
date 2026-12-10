@@ -269,8 +269,9 @@ class MainActivity : AppCompatActivity() {
             val options = ScanOptions().apply {
                 setDesiredBarcodeFormats(ScanOptions.QR_CODE)
                 setPrompt("PaperScreen QR Okuyucu — Kodu çerçeveye hizalayın")
+                setCaptureActivity(PortraitCaptureActivity::class.java)
                 setBeepEnabled(false)
-                setOrientationLocked(false)
+                setOrientationLocked(true)
             }
             qrLauncher.launch(options)
         }
@@ -498,26 +499,32 @@ class MainActivity : AppCompatActivity() {
 
     private fun openGoogleLensDialog() {
         val options = arrayOf(
-            "Google Lens Uygulamasını Aç (Kamera)",
-            "Tarayıcıda Görsel ile Ara (lens.google.com)"
+            "Google Lens / Kamera ile Ara",
+            "Tarayıcıda Görsel ile Ara (Google Görseller)"
         )
         AlertDialog.Builder(this)
             .setTitle("Google Lens")
             .setItems(options) { _, which ->
                 if (which == 0) {
-                    val lensIntent = Intent(Intent.ACTION_VIEW, Uri.parse("google://lens"))
-                    try {
-                        startActivity(lensIntent)
-                    } catch (e: Exception) {
-                        val pkgIntent = packageManager.getLaunchIntentForPackage("com.google.ar.lens")
-                        if (pkgIntent != null) {
-                            startActivity(pkgIntent)
-                        } else {
-                            webView.loadUrl("https://lens.google.com/upload")
-                        }
+                    val candidates = listOfNotNull(
+                        packageManager.getLaunchIntentForPackage("com.google.ar.lens"),
+                        Intent(Intent.ACTION_VIEW, Uri.parse("google://lens")).setPackage("com.google.android.googlequicksearchbox"),
+                        packageManager.getLaunchIntentForPackage("com.google.android.googlequicksearchbox")
+                    )
+                    var launched = false
+                    for (intent in candidates) {
+                        try {
+                            startActivity(intent)
+                            launched = true
+                            break
+                        } catch (_: Exception) {}
+                    }
+                    if (!launched) {
+                        Toast.makeText(this, "Google Lens uygulaması bulunamadı, Google Görseller açılıyor.", Toast.LENGTH_SHORT).show()
+                        webView.loadUrl("https://images.google.com/")
                     }
                 } else {
-                    webView.loadUrl("https://lens.google.com/upload")
+                    webView.loadUrl("https://images.google.com/")
                 }
             }
             .setNegativeButton("İptal", null)

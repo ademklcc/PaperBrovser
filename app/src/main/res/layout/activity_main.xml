@@ -35,31 +35,18 @@
             android:singleLine="true" />
 
         <androidx.appcompat.widget.AppCompatButton
-            android:id="@+id/btnMode"
+            android:id="@+id/btnParentMenu"
             android:layout_width="wrap_content"
-            android:minWidth="64dp"
-            android:layout_height="30dp"
-            android:text="E-INK"
+            android:minWidth="92dp"
+            android:layout_height="32dp"
+            android:text="⚙ EBEVEYN"
             android:textColor="#F8F6F1"
             android:background="@drawable/retro_btn_ink"
-            android:paddingHorizontal="8dp"
+            android:paddingHorizontal="10dp"
             android:paddingVertical="0dp"
-            android:textSize="10sp"
+            android:textSize="11sp"
             android:textStyle="bold"
             android:fontFamily="monospace" />
-
-        <androidx.appcompat.widget.AppCompatButton
-            android:id="@+id/btnDigest"
-            android:layout_width="wrap_content"
-            android:minWidth="44dp"
-            android:layout_height="30dp"
-            android:layout_marginStart="6dp"
-            android:text="✉"
-            android:textColor="#181715"
-            android:background="@drawable/retro_btn_paper"
-            android:paddingHorizontal="8dp"
-            android:paddingVertical="0dp"
-            android:textSize="14sp" />
     </LinearLayout>
 
     <View

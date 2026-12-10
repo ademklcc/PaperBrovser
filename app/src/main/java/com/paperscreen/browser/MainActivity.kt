@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.app.AlarmManager
 import android.app.AlertDialog
 import android.app.PendingIntent
+import android.app.TimePickerDialog
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
@@ -43,7 +44,6 @@ class MainActivity : AppCompatActivity() {
     private lateinit var webView: WebView
     private lateinit var urlInput: EditText
     private lateinit var statusText: TextView
-    private lateinit var btnMode: Button
     private var isPaperScreenMode = true
 
     companion object {
@@ -61,6 +61,9 @@ class MainActivity : AppCompatActivity() {
         const val KEY_WHITELIST = "whitelist_domains"
         const val KEY_BOOKMARKS = "user_bookmarks"
         const val KEY_CHILD_NAME = "child_full_name"
+        const val KEY_ADBLOCK = "adblock_enabled"
+        const val KEY_DIGEST_HOUR = "digest_hour"
+        const val KEY_DIGEST_MINUTE = "digest_minute"
 
         const val DEFAULT_RECIPIENTS = "ademklc@gmail.com, tugbaaklc@gmail.com"
         const val DEFAULT_WHITELIST = "google.com, eba.gov.tr, tr.wikipedia.org, en.wikipedia.org, khanacademy.org, tdk.gov.tr, tubitak.gov.tr"
@@ -79,7 +82,29 @@ class MainActivity : AppCompatActivity() {
         )
 
         private val BLOCKED_HOST_KEYWORDS = listOf(
-            "porn", "xxx", "xvideo", "xnxx", "hentai", "casino", "bahis", "betting", "kumar"
+            "porn", "xxx", "xvideo", "xnxx", "hentai", "casino", "bahis", "betting", "kumar",
+            "slot", "poker", "rulet", "blackjack", "jackpot", "iddaa", "tombala", "aviator",
+            "bonanza", "meritking", "pashabet", "holigan", "onwin", "matbet", "marsbahis",
+            "sahabet", "tipobet", "betpas", "bets10", "mobilbahis", "tempobet", "youwin",
+            "rexbet", "jetbahis", "intobet", "hovarda", "betroad", "cratosslot", "tarafbet",
+            "fixbet", "betchip", "winbir", "sekabet", "pinup", "mostbet", "melbet", "parimatch",
+            "pradabet", "grandpasha", "betturkey", "roobet"
+        )
+
+        private val BET_DOMAIN_REGEX = Regex("(^|.*[^a-z])bet\\d*(\\.|$)|.*(bet\\d+)\\..*")
+        private val SAFE_BET_WORDS = setOf("alphabet", "sorbet", "tibet", "tibetan", "diabetes")
+
+        private val AD_AND_TRACKER_DOMAINS = hashSetOf(
+            "doubleclick.net", "googlesyndication.com", "googleadservices.com",
+            "adservice.google.com", "google-analytics.com", "googletagmanager.com",
+            "pagead2.googlesyndication.com", "tpc.googlesyndication.com",
+            "adnxs.com", "criteo.com", "taboola.com", "outbrain.com",
+            "pubmatic.com", "rubiconproject.com", "openx.net", "casalemedia.com",
+            "adform.net", "advertising.com", "amazon-adsystem.com", "moatads.com",
+            "scorecardresearch.com", "quantserve.com", "mc.yandex.ru",
+            "popads.net", "propellerads.com", "adsterra.com", "mgid.com",
+            "revcontent.com", "hotjar.com", "clarity.ms", "ads.yahoo.com",
+            "zedo.com", "bidswitch.net", "smartadserver.com", "yieldmo.com"
         )
 
         fun buildSmartReport(dateStr: String, childName: String, historyArr: JSONArray, searchArr: JSONArray): String {
@@ -146,9 +171,12 @@ class MainActivity : AppCompatActivity() {
                 intent,
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
+            val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            val hour = prefs.getInt(KEY_DIGEST_HOUR, 22)
+            val minute = prefs.getInt(KEY_DIGEST_MINUTE, 0)
             val cal = Calendar.getInstance().apply {
-                set(Calendar.HOUR_OF_DAY, 22)
-                set(Calendar.MINUTE, 0)
+                set(Calendar.HOUR_OF_DAY, hour)
+                set(Calendar.MINUTE, minute)
                 set(Calendar.SECOND, 0)
                 if (timeInMillis <= System.currentTimeMillis()) {
                     add(Calendar.DAY_OF_YEAR, 1)
@@ -194,7 +222,6 @@ class MainActivity : AppCompatActivity() {
         webView = findViewById(R.id.webView)
         urlInput = findViewById(R.id.urlInput)
         statusText = findViewById(R.id.statusText)
-        btnMode = findViewById(R.id.btnMode)
 
         val btnGo: Button = findViewById(R.id.btnGo)
         val btnBack: Button = findViewById(R.id.btnBack)
@@ -202,9 +229,8 @@ class MainActivity : AppCompatActivity() {
         val btnHome: Button = findViewById(R.id.btnHome)
         val btnBookmarks: Button = findViewById(R.id.btnBookmarks)
         val btnReload: Button = findViewById(R.id.btnReload)
-        val btnDigest: Button = findViewById(R.id.btnDigest)
+        val btnParentMenu: Button = findViewById(R.id.btnParentMenu)
 
-        updateModeButton()
 
         webView.settings.apply {
             javaScriptEnabled = true
@@ -245,8 +271,10 @@ class MainActivity : AppCompatActivity() {
 
             override fun shouldInterceptRequest(view: WebView?, request: WebResourceRequest?): WebResourceResponse? {
                 val url = request?.url?.toString() ?: return null
-                if (!url.startsWith("file:///android_asset/") && isHardBlockedDomain(url)) {
-                    return WebResourceResponse("text/plain", "UTF-8", ByteArrayInputStream(ByteArray(0)))
+                if (!url.startsWith("file:///android_asset/")) {
+                    if (isHardBlockedDomain(url) || isAdTrackerUrl(url)) {
+                        return WebResourceResponse("text/plain", "UTF-8", ByteArrayInputStream(ByteArray(0)))
+                    }
                 }
                 return super.shouldInterceptRequest(view, request)
             }
@@ -254,6 +282,7 @@ class MainActivity : AppCompatActivity() {
             override fun doUpdateVisitedHistory(view: WebView?, url: String?, isReload: Boolean) {
                 super.doUpdateVisitedHistory(view, url, isReload)
                 applyPaperScreenCss(view)
+                applyAdBlockCss(view)
             }
 
             override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
@@ -269,6 +298,21 @@ class MainActivity : AppCompatActivity() {
             override fun onPageFinished(view: WebView?, url: String?) {
                 super.onPageFinished(view, url)
                 applyPaperScreenCss(view)
+                applyAdBlockCss(view)
+
+                if (url != null && !url.startsWith("file:///android_asset/")) {
+                    val host = (Uri.parse(url).host ?: "").lowercase(Locale.ROOT)
+                    if (!host.contains("google.")) {
+                        val contentCheckJs = "(function(){var t=(document.title+' '+(document.body?document.body.innerText.slice(0,2500):'')).toLowerCase();var hits=['canlı bahis','canlı casino','deneme bonusu','hoşgeldin bonusu','çevrim şartsız','freespin','slot oyunları','yatırım bonusu','betconstruct','sweet bonanza','gates of olympus','casino oyunları'];for(var i=0;i<hits.length;i++){if(t.indexOf(hits[i])!==-1)return hits[i];}return '';})();"
+                        view?.evaluateJavascript(contentCheckJs) { matched ->
+                            val clean = matched?.trim('"') ?: ""
+                            if (clean.isNotEmpty()) {
+                                logVisit(url, "ENGELLENDİ")
+                                view.loadUrl(BLOCKED_URL)
+                            }
+                        }
+                    }
+                }
 
                 if (url != null && !url.startsWith("file:///android_asset/")) {
                     logVisit(url, "ZİYARET")
@@ -281,22 +325,13 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        btnMode.setOnClickListener {
-            isPaperScreenMode = !isPaperScreenMode
-            prefs.edit().putBoolean(KEY_PAPER_MODE, isPaperScreenMode).apply()
-            updateModeButton()
-            applyPaperScreenCss(webView)
-            val msg = if (isPaperScreenMode) "PaperScreen E-Ink Modu Açıldı" else "Normal Renkli Mod Açıldı"
-            Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
-        }
-
         btnGo.setOnClickListener { navigateInput(urlInput.text.toString()) }
         btnBack.setOnClickListener { if (webView.canGoBack()) webView.goBack() }
         btnForward.setOnClickListener { if (webView.canGoForward()) webView.goForward() }
         btnHome.setOnClickListener { webView.loadUrl(HOME_URL) }
         btnBookmarks.setOnClickListener { showBookmarksDialog() }
         btnReload.setOnClickListener { webView.reload() }
-        btnDigest.setOnClickListener { requestParentPinThenOpenSettings() }
+        btnParentMenu.setOnClickListener { requestParentPinThenOpenSettings() }
 
         urlInput.setOnEditorActionListener { _, actionId, _ ->
             if (actionId == EditorInfo.IME_ACTION_GO || actionId == EditorInfo.IME_ACTION_DONE) {
@@ -418,16 +453,27 @@ class MainActivity : AppCompatActivity() {
         builder.show()
     }
 
-    private fun updateModeButton() {
-        if (isPaperScreenMode) {
-            btnMode.text = "E-INK"
-            btnMode.setBackgroundResource(R.drawable.retro_btn_ink)
-            btnMode.setTextColor(Color.parseColor("#F8F6F1"))
-        } else {
-            btnMode.text = "NORMAL"
-            btnMode.setBackgroundResource(R.drawable.retro_btn_paper)
-            btnMode.setTextColor(Color.parseColor("#181715"))
+    private fun isAdTrackerUrl(raw: String): Boolean {
+        val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        if (!prefs.getBoolean(KEY_ADBLOCK, true)) return false
+        return try {
+            val host = (Uri.parse(raw).host ?: "").lowercase(Locale.ROOT).removePrefix("www.")
+            AD_AND_TRACKER_DOMAINS.any { host == it || host.endsWith(".$it") }
+        } catch (e: Exception) {
+            false
         }
+    }
+
+    private fun applyAdBlockCss(view: WebView?) {
+        val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val enabled = prefs.getBoolean(KEY_ADBLOCK, true)
+        val adCss = "ins.adsbygoogle, [id^=\"google_ads_\"], [class*=\"adsbygoogle\"], iframe[src*=\"doubleclick\"], iframe[src*=\"googlesyndication\"], .ad-banner, .ad-container, .advertisement, [data-ad-slot], [aria-label=\"Reklamlar\"], [aria-label=\"Ads\"] { display: none !important; }"
+        val js = if (enabled) {
+            "(function(){var el=document.getElementById('paperscreen-adblock-style');if(!el){el=document.createElement('style');el.id='paperscreen-adblock-style';document.head.appendChild(el);}el.textContent='$adCss';})();"
+        } else {
+            "(function(){var el=document.getElementById('paperscreen-adblock-style');if(el){el.remove();}})();"
+        }
+        view?.evaluateJavascript(js, null)
     }
 
     private fun applyPaperScreenCss(view: WebView?) {
@@ -521,6 +567,10 @@ class MainActivity : AppCompatActivity() {
             val host = (Uri.parse(normalized).host ?: "").lowercase(Locale.ROOT).removePrefix("www.")
             if (LOCKED_SOCIAL_AND_ADULT_DOMAINS.any { host == it || host.endsWith(".$it") }) return true
             if (BLOCKED_HOST_KEYWORDS.any { host.contains(it) }) return true
+            val mainLabel = host.split(".").firstOrNull() ?: ""
+            if (mainLabel.isNotEmpty() && SAFE_BET_WORDS.none { mainLabel.contains(it) }) {
+                if (BET_DOMAIN_REGEX.containsMatchIn(host) || mainLabel.endsWith("bet")) return true
+            }
             false
         } catch (e: Exception) {
             false
@@ -616,9 +666,14 @@ class MainActivity : AppCompatActivity() {
         val currentSmtpUser = prefs.getString(KEY_SMTP_USER, "") ?: ""
         val currentSmtpPass = prefs.getString(KEY_SMTP_PASS, "") ?: ""
         val currentStrict = prefs.getBoolean(KEY_STRICT_MODE, false)
+        val currentAdBlock = prefs.getBoolean(KEY_ADBLOCK, true)
+        val currentPaperMode = prefs.getBoolean(KEY_PAPER_MODE, true)
         val currentWhitelist = prefs.getString(KEY_WHITELIST, DEFAULT_WHITELIST) ?: DEFAULT_WHITELIST
         val currentPin = prefs.getString(KEY_PARENT_PIN, "") ?: ""
         val currentChildName = prefs.getString(KEY_CHILD_NAME, "") ?: ""
+
+        var selectedHour = prefs.getInt(KEY_DIGEST_HOUR, 22)
+        var selectedMinute = prefs.getInt(KEY_DIGEST_MINUTE, 0)
 
         val historyArr = JSONArray(prefs.getString(KEY_HISTORY, "[]") ?: "[]")
         val searchArr = JSONArray(prefs.getString(KEY_SEARCHES, "[]") ?: "[]")
@@ -628,8 +683,48 @@ class MainActivity : AppCompatActivity() {
             setPadding(48, 24, 48, 12)
         }
 
+        fun fmtTime(h: Int, m: Int): String = String.format(Locale.US, "%02d:%02d", h, m)
+
         val info = TextView(this).apply {
-            text = "Ziyaret: ${historyArr.length()} • Arama: ${searchArr.length()} (Saat 22:00'da otomatik gider)\n\nKullanıcı Adı Soyadı:"
+            text = "Ziyaret: ${historyArr.length()} • Arama: ${searchArr.length()}\n\nGörünüm ve Koruma:"
+            textSize = 12f
+        }
+
+        val paperModeCheck = CheckBox(this).apply {
+            text = "PaperScreen (E-INK) Modu (Kapalıysa Normal Mod)"
+            isChecked = currentPaperMode
+            textSize = 12f
+        }
+        val adBlockCheck = CheckBox(this).apply {
+            text = "Reklam Engelleyici (AdBlock)"
+            isChecked = currentAdBlock
+            textSize = 12f
+        }
+        val strictCheck = CheckBox(this).apply {
+            text = "Sıkı Mod (Sadece İzin Verilen Siteler)"
+            isChecked = currentStrict
+            textSize = 12f
+        }
+        val whitelistField = EditText(this).apply {
+            setText(currentWhitelist)
+            hint = "google.com, eba.gov.tr, ..."
+            textSize = 11f
+        }
+
+        val timeBtn = Button(this).apply {
+            text = "Mail Gönderim Saati: ${fmtTime(selectedHour, selectedMinute)} (Değiştir)"
+            textSize = 12f
+            setOnClickListener {
+                TimePickerDialog(this@MainActivity, { _, h, m ->
+                    selectedHour = h
+                    selectedMinute = m
+                    text = "Mail Gönderim Saati: ${fmtTime(selectedHour, selectedMinute)} (Değiştir)"
+                }, selectedHour, selectedMinute, true).show()
+            }
+        }
+
+        val nameLabel = TextView(this).apply {
+            text = "\nKullanıcı Adı Soyadı:"
             textSize = 12f
         }
         val childNameField = EditText(this).apply {
@@ -659,18 +754,6 @@ class MainActivity : AppCompatActivity() {
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
             textSize = 12f
         }
-
-        val strictCheck = CheckBox(this).apply {
-            text = "Sıkı Mod (Sadece İzin Verilen Siteler)"
-            isChecked = currentStrict
-            textSize = 12f
-        }
-        val whitelistField = EditText(this).apply {
-            setText(currentWhitelist)
-            hint = "google.com, eba.gov.tr, ..."
-            textSize = 11f
-        }
-
         val pinLabel = TextView(this).apply {
             text = "\nEbeveyn PIN'i:"
             textSize = 12f
@@ -682,14 +765,18 @@ class MainActivity : AppCompatActivity() {
         }
 
         layout.addView(info)
+        layout.addView(paperModeCheck)
+        layout.addView(adBlockCheck)
+        layout.addView(strictCheck)
+        layout.addView(whitelistField)
+        layout.addView(timeBtn)
+        layout.addView(nameLabel)
         layout.addView(childNameField)
         layout.addView(recLabel)
         layout.addView(emailField)
         layout.addView(smtpLabel)
         layout.addView(smtpUserField)
         layout.addView(smtpPassField)
-        layout.addView(strictCheck)
-        layout.addView(whitelistField)
         layout.addView(pinLabel)
         layout.addView(pinField)
 
@@ -697,23 +784,32 @@ class MainActivity : AppCompatActivity() {
 
         fun saveAll() {
             val newPin = pinField.text.toString().trim()
+            isPaperScreenMode = paperModeCheck.isChecked
             prefs.edit()
+                .putBoolean(KEY_PAPER_MODE, isPaperScreenMode)
+                .putBoolean(KEY_ADBLOCK, adBlockCheck.isChecked)
+                .putBoolean(KEY_STRICT_MODE, strictCheck.isChecked)
+                .putString(KEY_WHITELIST, whitelistField.text.toString().trim())
+                .putInt(KEY_DIGEST_HOUR, selectedHour)
+                .putInt(KEY_DIGEST_MINUTE, selectedMinute)
                 .putString(KEY_CHILD_NAME, childNameField.text.toString().trim())
                 .putString(KEY_RECIPIENTS, emailField.text.toString().trim())
                 .putString(KEY_SMTP_USER, smtpUserField.text.toString().trim())
                 .putString(KEY_SMTP_PASS, smtpPassField.text.toString().trim())
-                .putBoolean(KEY_STRICT_MODE, strictCheck.isChecked)
-                .putString(KEY_WHITELIST, whitelistField.text.toString().trim())
                 .apply {
                     if (newPin.length >= 4) putString(KEY_PARENT_PIN, newPin)
                 }
                 .apply()
+
+            applyPaperScreenCss(webView)
+            applyAdBlockCss(webView)
+            scheduleDailyDigest(this@MainActivity)
         }
 
         AlertDialog.Builder(this)
-            .setTitle("Ebeveyn Kontrolü & Gün Sonu Mail")
+            .setTitle("Ebeveyn Menüsü")
             .setView(scroll)
-            .setPositiveButton("Şimdi Otomatik Gönder") { _, _ ->
+            .setPositiveButton("Şimdi Mail Gönder") { _, _ ->
                 saveAll()
                 sendSilentOrFallback(
                     smtpUserField.text.toString().trim(),
@@ -726,7 +822,7 @@ class MainActivity : AppCompatActivity() {
             }
             .setNeutralButton("Kaydet") { _, _ ->
                 saveAll()
-                Toast.makeText(this, "Tüm ebeveyn ayarları kaydedildi.", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, "Ebeveyn ayarları kaydedildi (${fmtTime(selectedHour, selectedMinute)}).", Toast.LENGTH_SHORT).show()
             }
             .setNegativeButton("Kapat", null)
             .show()

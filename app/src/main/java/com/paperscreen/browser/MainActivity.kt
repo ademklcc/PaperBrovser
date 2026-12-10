@@ -5,6 +5,7 @@ import android.app.AlarmManager
 import android.app.AlertDialog
 import android.app.PendingIntent
 import android.app.TimePickerDialog
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
@@ -12,6 +13,7 @@ import android.graphics.Color
 import android.net.Uri
 import android.os.Bundle
 import android.text.InputType
+import android.view.View
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.webkit.WebResourceRequest
@@ -34,6 +36,9 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.pm.ShortcutInfoCompat
+import androidx.core.content.pm.ShortcutManagerCompat
+import androidx.core.graphics.drawable.IconCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import org.json.JSONArray
@@ -50,10 +55,14 @@ class MainActivity : AppCompatActivity() {
     private lateinit var webContainer: FrameLayout
     private lateinit var urlInput: EditText
     private lateinit var statusText: TextView
+    private lateinit var topChrome: LinearLayout
     private lateinit var btnTabs: Button
     private val tabs = mutableListOf<WebView>()
     private var activeTabIndex = 0
     private var isPaperScreenMode = true
+    private var isAutoHideToolbar = true
+    private var isDesktopMode = false
+    private var defaultUserAgent: String? = null
     private var filePathCallback: ValueCallback<Array<Uri>>? = null
 
     private val qrLauncher = registerForActivityResult(ScanContract()) { result ->
@@ -94,6 +103,9 @@ class MainActivity : AppCompatActivity() {
         const val KEY_ADBLOCK = "adblock_enabled"
         const val KEY_DIGEST_HOUR = "digest_hour"
         const val KEY_DIGEST_MINUTE = "digest_minute"
+        const val KEY_AUTO_HIDE_TOOLBAR = "auto_hide_toolbar"
+        const val KEY_DESKTOP_MODE = "desktop_mode"
+        private const val DESKTOP_USER_AGENT = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
 
         const val DEFAULT_RECIPIENTS = "ademklc@gmail.com, tugbaaklc@gmail.com"
         const val DEFAULT_WHITELIST = "google.com, eba.gov.tr, tr.wikipedia.org, en.wikipedia.org, khanacademy.org, tdk.gov.tr, tubitak.gov.tr"
@@ -106,6 +118,12 @@ class MainActivity : AppCompatActivity() {
             "facebook.com", "fb.com", "fb.watch",
             "threads.net", "snapchat.com", "reddit.com",
             "twitch.tv", "pinterest.com", "discord.com",
+            "izlesene.com", "dailymotion.com", "dai.ly", "vimeo.com",
+            "rutube.ru", "vk.com", "vkvideo.ru", "ok.ru",
+            "rumble.com", "bitchute.com", "odysee.com", "bilibili.com",
+            "streamable.com", "coub.com", "kick.com", "dlive.tv", "trovo.live",
+            "likee.video", "kwai.com", "snackvideo.com", "triller.co",
+            "youku.com", "iqiyi.com", "tudou.com", "vidio.com", "9gag.com",
             "pornhub.com", "xvideos.com", "xnxx.com", "xhamster.com",
             "onlyfans.com", "redtube.com", "youporn.com", "chaturbate.com",
             "bet365.com", "1xbet.com", "nesine.com", "bilyoner.com"
@@ -118,7 +136,9 @@ class MainActivity : AppCompatActivity() {
             "sahabet", "tipobet", "betpas", "bets10", "mobilbahis", "tempobet", "youwin",
             "rexbet", "jetbahis", "intobet", "hovarda", "betroad", "cratosslot", "tarafbet",
             "fixbet", "betchip", "winbir", "sekabet", "pinup", "mostbet", "melbet", "parimatch",
-            "pradabet", "grandpasha", "betturkey", "roobet"
+            "pradabet", "grandpasha", "betturkey", "roobet",
+            "izlesene", "dailymotion", "vimeo", "rutube", "bitchute",
+            "odysee", "streamable", "filmizle", "diziizle", "hdfilm", "dizipal", "dizibox"
         )
 
         private val BET_DOMAIN_REGEX = Regex("(^|.*[^a-z])bet\\d*(\\.|$)|.*(bet\\d+)\\..*")
@@ -158,7 +178,7 @@ class MainActivity : AppCompatActivity() {
             }
 
             val sb = StringBuilder()
-            sb.append("PAPERSCREEN BROWSER — GÜN SONU EBEVEYN RAPORU ($dateStr)\n")
+            sb.append("BAMBAM BROWSER — GÜN SONU EBEVEYN RAPORU ($dateStr)\n")
             if (childName.isNotEmpty()) {
                 sb.append("Kullanıcı: $childName\n")
             }
@@ -246,29 +266,32 @@ class MainActivity : AppCompatActivity() {
             prefs.edit().putString(KEY_BOOKMARKS, defaultBm.toString()).apply()
         }
         isPaperScreenMode = prefs.getBoolean(KEY_PAPER_MODE, true)
+        isAutoHideToolbar = prefs.getBoolean(KEY_AUTO_HIDE_TOOLBAR, true)
+        isDesktopMode = prefs.getBoolean(KEY_DESKTOP_MODE, false)
 
         scheduleDailyDigest(this)
 
+        topChrome = findViewById(R.id.topChrome)
         webContainer = findViewById(R.id.webContainer)
         urlInput = findViewById(R.id.urlInput)
         statusText = findViewById(R.id.statusText)
         btnTabs = findViewById(R.id.btnTabs)
 
-        val btnLens: Button = findViewById(R.id.btnLens)
+        val btnLens: View = findViewById(R.id.btnLens)
         val btnGo: Button = findViewById(R.id.btnGo)
-        val btnBack: Button = findViewById(R.id.btnBack)
-        val btnForward: Button = findViewById(R.id.btnForward)
-        val btnHome: Button = findViewById(R.id.btnHome)
-        val btnBookmarks: Button = findViewById(R.id.btnBookmarks)
-        val btnReload: Button = findViewById(R.id.btnReload)
+        val btnBack: View = findViewById(R.id.btnBack)
+        val btnForward: View = findViewById(R.id.btnForward)
+        val btnHome: View = findViewById(R.id.btnHome)
+        val btnBookmarks: View = findViewById(R.id.btnBookmarks)
+        val btnReload: View = findViewById(R.id.btnReload)
         val btnParentMenu: Button = findViewById(R.id.btnParentMenu)
 
         btnLens.setOnClickListener { openGoogleLensDialog() }
-        val btnQr: Button = findViewById(R.id.btnQr)
+        val btnQr: View = findViewById(R.id.btnQr)
         btnQr.setOnClickListener {
             val options = ScanOptions().apply {
                 setDesiredBarcodeFormats(ScanOptions.QR_CODE)
-                setPrompt("PaperScreen QR Okuyucu — Kodu çerçeveye hizalayın")
+                setPrompt("BamBam QR Okuyucu — Kodu çerçeveye hizalayın")
                 setCaptureActivity(PortraitCaptureActivity::class.java)
                 setBeepEnabled(false)
                 setOrientationLocked(true)
@@ -282,7 +305,7 @@ class MainActivity : AppCompatActivity() {
         btnHome.setOnClickListener { webView.loadUrl(HOME_URL) }
         btnBookmarks.setOnClickListener { showBookmarksDialog() }
         btnReload.setOnClickListener { webView.reload() }
-        btnParentMenu.setOnClickListener { requestParentPinThenOpenSettings() }
+        btnParentMenu.setOnClickListener { showGeneralSettingsDialog() }
 
         urlInput.setOnEditorActionListener { _, actionId, _ ->
             if (actionId == EditorInfo.IME_ACTION_GO || actionId == EditorInfo.IME_ACTION_DONE) {
@@ -299,7 +322,13 @@ class MainActivity : AppCompatActivity() {
             }
         })
 
-        createTab(HOME_URL)
+        val incomingUrl = intent?.dataString
+        if (!incomingUrl.isNullOrBlank() && (incomingUrl.startsWith("http://") || incomingUrl.startsWith("https://"))) {
+            createTab(HOME_URL)
+            navigateInput(incomingUrl)
+        } else {
+            createTab(HOME_URL)
+        }
 
         // Ask First & Last Name once on initial launch
         val childName = prefs.getString(KEY_CHILD_NAME, "") ?: ""
@@ -318,6 +347,18 @@ class MainActivity : AppCompatActivity() {
             FrameLayout.LayoutParams.MATCH_PARENT
         )
         wv.setBackgroundColor(Color.parseColor("#F2EFE9"))
+        wv.setOnScrollChangeListener { _, _, scrollY, _, oldScrollY ->
+            if (!isAutoHideToolbar) {
+                if (topChrome.visibility != View.VISIBLE) topChrome.visibility = View.VISIBLE
+                return@setOnScrollChangeListener
+            }
+            val dy = scrollY - oldScrollY
+            if (dy > 18 && scrollY > 80 && topChrome.visibility == View.VISIBLE) {
+                topChrome.visibility = View.GONE
+            } else if ((dy < -18 || scrollY <= 10) && topChrome.visibility != View.VISIBLE) {
+                topChrome.visibility = View.VISIBLE
+            }
+        }
         wv.settings.apply {
             javaScriptEnabled = true
             domStorageEnabled = true
@@ -330,6 +371,10 @@ class MainActivity : AppCompatActivity() {
             displayZoomControls = false
             layoutAlgorithm = WebSettings.LayoutAlgorithm.TEXT_AUTOSIZING
         }
+        if (defaultUserAgent == null) {
+            defaultUserAgent = wv.settings.userAgentString
+        }
+        applyDesktopModeToWebView(wv)
         wv.setDownloadListener { _, _, _, _, _ ->
             Toast.makeText(this, "Güvenlik nedeniyle dosya indirme engellidir.", Toast.LENGTH_SHORT).show()
         }
@@ -449,6 +494,7 @@ class MainActivity : AppCompatActivity() {
     private fun switchTab(index: Int) {
         if (index !in tabs.indices) return
         activeTabIndex = index
+        topChrome.visibility = View.VISIBLE
         webContainer.removeAllViews()
         webContainer.addView(tabs[activeTabIndex])
         btnTabs.text = "[${tabs.size}]"
@@ -499,7 +545,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun openGoogleLensDialog() {
         val options = arrayOf(
-            "Google Lens / Kamera ile Ara",
+            "Google Lens Kamerasını Aç",
             "Tarayıcıda Görsel ile Ara (Google Görseller)"
         )
         AlertDialog.Builder(this)
@@ -507,20 +553,24 @@ class MainActivity : AppCompatActivity() {
             .setItems(options) { _, which ->
                 if (which == 0) {
                     val candidates = listOfNotNull(
-                        packageManager.getLaunchIntentForPackage("com.google.ar.lens"),
+                        Intent(Intent.ACTION_VIEW, Uri.parse("google://lens")).setPackage("com.google.ar.lens"),
                         Intent(Intent.ACTION_VIEW, Uri.parse("google://lens")).setPackage("com.google.android.googlequicksearchbox"),
+                        Intent(Intent.ACTION_VIEW, Uri.parse("google://lens")),
+                        Intent().setComponent(ComponentName("com.google.android.googlequicksearchbox", "com.google.android.apps.search.lens.LensActivity")),
+                        packageManager.getLaunchIntentForPackage("com.google.ar.lens"),
                         packageManager.getLaunchIntentForPackage("com.google.android.googlequicksearchbox")
                     )
                     var launched = false
                     for (intent in candidates) {
                         try {
+                            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                             startActivity(intent)
                             launched = true
                             break
                         } catch (_: Exception) {}
                     }
                     if (!launched) {
-                        Toast.makeText(this, "Google Lens uygulaması bulunamadı, Google Görseller açılıyor.", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(this, "Google Lens bulunamadı, Google Görseller açılıyor.", Toast.LENGTH_SHORT).show()
                         webView.loadUrl("https://images.google.com/")
                     }
                 } else {
@@ -533,7 +583,12 @@ class MainActivity : AppCompatActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        if (intent.getBooleanExtra("FOCUS_SEARCH", false)) {
+        setIntent(intent)
+        val incomingUrl = intent.dataString
+        if (!incomingUrl.isNullOrBlank() && (incomingUrl.startsWith("http://") || incomingUrl.startsWith("https://"))) {
+            createTab(HOME_URL)
+            navigateInput(incomingUrl)
+        } else if (intent.getBooleanExtra("FOCUS_SEARCH", false)) {
             focusSearchBar()
         }
     }
@@ -636,8 +691,19 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun applyDesktopModeToWebView(view: WebView) {
+        view.settings.userAgentString = if (isDesktopMode) DESKTOP_USER_AGENT else defaultUserAgent
+        view.settings.useWideViewPort = true
+        view.settings.loadWithOverviewMode = true
+    }
+
     private fun applyResponsiveViewport(view: WebView?) {
-        val js = "(function(){if(!document.querySelector('meta[name=viewport]')){var m=document.createElement('meta');m.name='viewport';m.content='width=device-width, initial-scale=1.0, maximum-scale=3.0';document.head&&document.head.appendChild(m);}var el=document.getElementById('paperscreen-responsive-style');if(!el){el=document.createElement('style');el.id='paperscreen-responsive-style';el.textContent='html,body{max-width:100vw !important;overflow-x:hidden !important;word-wrap:break-word !important;} img,video,picture,svg,iframe,table{max-width:100% !important;height:auto !important;}';document.head&&document.head.appendChild(el);}})();"
+        val desktopVpJs = if (isDesktopMode) {
+            "var vp=document.querySelector('meta[name="viewport"]');if(!vp&&document.head){vp=document.createElement('meta');vp.name='viewport';document.head.appendChild(vp);}if(vp){vp.setAttribute('content','width=1280, initial-scale=0.5, user-scalable=yes');}"
+        } else {
+            ""
+        }
+        val js = "(function(){$desktopVpJs var el=document.getElementById('paperscreen-responsive-style');if(!el){el=document.createElement('style');el.id='paperscreen-responsive-style';el.textContent='html,body{min-height:100% !important;} img,video,picture{max-width:100% !important;height:auto !important;}';document.head&&document.head.appendChild(el);}})();"
         view?.evaluateJavascript(js, null)
     }
 
@@ -798,7 +864,181 @@ class MainActivity : AppCompatActivity() {
         prefs.edit().putString(KEY_SEARCHES, arr.toString()).apply()
     }
 
-    private fun requestParentPinThenOpenSettings() {
+    private fun showGeneralSettingsDialog() {
+        val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val currentAdBlock = prefs.getBoolean(KEY_ADBLOCK, true)
+        val prevDesktop = isDesktopMode
+
+        val layout = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(48, 24, 48, 12)
+        }
+
+        val desktopCheck = CheckBox(this).apply {
+            text = "Masaüstü Sitesi"
+            isChecked = isDesktopMode
+            textSize = 13f
+        }
+        val paperModeCheck = CheckBox(this).apply {
+            text = "PaperScreen (E-INK) Modu (Kapalıysa Normal Mod)"
+            isChecked = isPaperScreenMode
+            textSize = 13f
+        }
+        val autoHideCheck = CheckBox(this).apply {
+            text = "Kaydırırken Üst Çubuğu Otomatik Gizle"
+            isChecked = isAutoHideToolbar
+            textSize = 13f
+        }
+        val adBlockCheck = CheckBox(this).apply {
+            text = "Reklam Engelleyici (AdBlock)"
+            isChecked = currentAdBlock
+            textSize = 13f
+        }
+
+        fun saveGeneralSettings() {
+            isDesktopMode = desktopCheck.isChecked
+            isPaperScreenMode = paperModeCheck.isChecked
+            isAutoHideToolbar = autoHideCheck.isChecked
+            prefs.edit()
+                .putBoolean(KEY_DESKTOP_MODE, isDesktopMode)
+                .putBoolean(KEY_PAPER_MODE, isPaperScreenMode)
+                .putBoolean(KEY_AUTO_HIDE_TOOLBAR, isAutoHideToolbar)
+                .putBoolean(KEY_ADBLOCK, adBlockCheck.isChecked)
+                .apply()
+
+            if (!isAutoHideToolbar) topChrome.visibility = View.VISIBLE
+            tabs.forEach { applyDesktopModeToWebView(it) }
+            applyPaperScreenCss(webView)
+            applyAdBlockCss(webView)
+
+            val curUrl = webView.url ?: HOME_URL
+            val modeTag = if (isPaperScreenMode) "PaperScreen E-Ink" else "Normal Mod"
+            statusText.text = if (curUrl.startsWith("file:///android_asset/")) {
+                "$modeTag • Çocuk Kalkanı Aktif"
+            } else {
+                "$modeTag: ${webView.title ?: curUrl}"
+            }
+
+            if (prevDesktop != isDesktopMode && !curUrl.startsWith("file:///android_asset/")) {
+                webView.reload()
+            }
+        }
+
+        var dialogRef: AlertDialog? = null
+
+        val addShortcutBtn = Button(this).apply {
+            text = "➕ Telefona Ekle (Ana Ekran Kısayolu)"
+            textSize = 13f
+            setOnClickListener {
+                saveGeneralSettings()
+                dialogRef?.dismiss()
+                showAddShortcutDialog()
+            }
+        }
+
+        val parentalBtn = Button(this).apply {
+            text = "🔒 Ebeveyn Kontrolü (Şifreli)"
+            textSize = 13f
+            setOnClickListener {
+                saveGeneralSettings()
+                dialogRef?.dismiss()
+                requestParentPinThenOpenParentalControls()
+            }
+        }
+
+        val spacer1 = View(this).apply {
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 16)
+        }
+        val spacer2 = View(this).apply {
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 16)
+        }
+
+        layout.addView(desktopCheck)
+        layout.addView(paperModeCheck)
+        layout.addView(autoHideCheck)
+        layout.addView(adBlockCheck)
+        layout.addView(spacer1)
+        layout.addView(addShortcutBtn)
+        layout.addView(spacer2)
+        layout.addView(parentalBtn)
+
+        val scroll = ScrollView(this).apply { addView(layout) }
+
+        dialogRef = AlertDialog.Builder(this)
+            .setTitle("Ayarlar")
+            .setView(scroll)
+            .setPositiveButton("Kaydet") { _, _ ->
+                saveGeneralSettings()
+                Toast.makeText(this, "Ayarlar uygulandı.", Toast.LENGTH_SHORT).show()
+            }
+            .setNegativeButton("Kapat", null)
+            .create()
+        dialogRef.show()
+    }
+
+    private fun showAddShortcutDialog() {
+        val currentUrl = webView.url ?: HOME_URL
+        if (currentUrl.startsWith("file:///android_asset/")) {
+            Toast.makeText(this, "Önce kısayol eklemek istediğiniz web sitesini açın.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        if (isBlockedOrRestrictedUrl(currentUrl)) {
+            Toast.makeText(this, "Engelli siteler telefona eklenemez.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        if (!ShortcutManagerCompat.isRequestPinShortcutSupported(this)) {
+            Toast.makeText(this, "Telefon başlatıcısı ana ekran kısayolu eklemeyi desteklemiyor.", Toast.LENGTH_LONG).show()
+            return
+        }
+
+        val defaultTitle = webView.title?.takeIf { it.isNotBlank() }
+            ?: Uri.parse(currentUrl).host
+            ?: "Web Sitesi"
+
+        val titleInput = EditText(this).apply {
+            setText(defaultTitle)
+            hint = "Kısayol adı"
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_WORDS
+        }
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(48, 24, 48, 8)
+            addView(titleInput)
+        }
+
+        AlertDialog.Builder(this)
+            .setTitle("Telefona Ekle")
+            .setMessage("Bu site telefonun ana ekranına kısayol olarak eklenecek:")
+            .setView(box)
+            .setPositiveButton("Ekle") { _, _ ->
+                val label = titleInput.text.toString().trim().ifEmpty { defaultTitle }
+                val shortcutIntent = Intent(this, MainActivity::class.java).apply {
+                    action = Intent.ACTION_VIEW
+                    data = Uri.parse(currentUrl)
+                    setPackage(packageName)
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+                }
+                val favicon = webView.favicon
+                val icon = if (favicon != null) {
+                    IconCompat.createWithBitmap(favicon)
+                } else {
+                    IconCompat.createWithResource(this, R.mipmap.ic_launcher)
+                }
+                val shortcut = ShortcutInfoCompat.Builder(this, "web_${currentUrl.hashCode()}")
+                    .setShortLabel(label.take(25))
+                    .setLongLabel(label.take(50))
+                    .setIcon(icon)
+                    .setIntent(shortcutIntent)
+                    .build()
+
+                ShortcutManagerCompat.requestPinShortcut(this, shortcut, null)
+                Toast.makeText(this, "Kısayol ana ekrana eklendi: $label", Toast.LENGTH_SHORT).show()
+            }
+            .setNegativeButton("İptal", null)
+            .show()
+    }
+
+    private fun requestParentPinThenOpenParentalControls() {
         val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val savedPin = prefs.getString(KEY_PARENT_PIN, "") ?: ""
 
@@ -814,8 +1054,8 @@ class MainActivity : AppCompatActivity() {
         }
 
         AlertDialog.Builder(this)
-            .setTitle(if (savedPin.isEmpty()) "Ebeveyn PIN Oluştur" else "Ebeveyn Doğrulaması")
-            .setMessage(if (savedPin.isEmpty()) "Çocukların ayarları değiştirmemesi için 4 haneli bir PIN belirleyin." else "Ayarlara erişmek için ebeveyn PIN'ini girin.")
+            .setTitle(if (savedPin.isEmpty()) "Ebeveyn PIN Oluştur" else "Ebeveyn Kontrolü")
+            .setMessage(if (savedPin.isEmpty()) "Ebeveyn kontrolü ayarları için 4 haneli bir PIN belirleyin." else "Devam etmek için ebeveyn PIN'ini girin.")
             .setView(container)
             .setPositiveButton("Devam") { _, _ ->
                 val entered = pinInput.text.toString().trim()
@@ -825,10 +1065,10 @@ class MainActivity : AppCompatActivity() {
                     } else {
                         prefs.edit().putString(KEY_PARENT_PIN, entered).apply()
                         Toast.makeText(this, "Ebeveyn PIN'i kaydedildi.", Toast.LENGTH_SHORT).show()
-                        showDigestDialog()
+                        showParentalControlsDialog()
                     }
                 } else if (entered == savedPin) {
-                    showDigestDialog()
+                    showParentalControlsDialog()
                 } else {
                     Toast.makeText(this, "Hatalı PIN!", Toast.LENGTH_SHORT).show()
                 }
@@ -837,14 +1077,12 @@ class MainActivity : AppCompatActivity() {
             .show()
     }
 
-    private fun showDigestDialog() {
+    private fun showParentalControlsDialog() {
         val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val currentRecipients = prefs.getString(KEY_RECIPIENTS, DEFAULT_RECIPIENTS) ?: DEFAULT_RECIPIENTS
         val currentSmtpUser = prefs.getString(KEY_SMTP_USER, "") ?: ""
         val currentSmtpPass = prefs.getString(KEY_SMTP_PASS, "") ?: ""
         val currentStrict = prefs.getBoolean(KEY_STRICT_MODE, false)
-        val currentAdBlock = prefs.getBoolean(KEY_ADBLOCK, true)
-        val currentPaperMode = prefs.getBoolean(KEY_PAPER_MODE, true)
         val currentWhitelist = prefs.getString(KEY_WHITELIST, DEFAULT_WHITELIST) ?: DEFAULT_WHITELIST
         val currentPin = prefs.getString(KEY_PARENT_PIN, "") ?: ""
         val currentChildName = prefs.getString(KEY_CHILD_NAME, "") ?: ""
@@ -863,20 +1101,10 @@ class MainActivity : AppCompatActivity() {
         fun fmtTime(h: Int, m: Int): String = String.format(Locale.US, "%02d:%02d", h, m)
 
         val info = TextView(this).apply {
-            text = "Ziyaret: ${historyArr.length()} • Arama: ${searchArr.length()}\n\nGörünüm ve Koruma:"
+            text = "Ziyaret: ${historyArr.length()} • Arama: ${searchArr.length()}\n\nEbeveyn Koruma ve Rapor Ayarları:"
             textSize = 12f
         }
 
-        val paperModeCheck = CheckBox(this).apply {
-            text = "PaperScreen (E-INK) Modu (Kapalıysa Normal Mod)"
-            isChecked = currentPaperMode
-            textSize = 12f
-        }
-        val adBlockCheck = CheckBox(this).apply {
-            text = "Reklam Engelleyici (AdBlock)"
-            isChecked = currentAdBlock
-            textSize = 12f
-        }
         val strictCheck = CheckBox(this).apply {
             text = "Sıkı Mod (Sadece İzin Verilen Siteler)"
             isChecked = currentStrict
@@ -942,8 +1170,6 @@ class MainActivity : AppCompatActivity() {
         }
 
         layout.addView(info)
-        layout.addView(paperModeCheck)
-        layout.addView(adBlockCheck)
         layout.addView(strictCheck)
         layout.addView(whitelistField)
         layout.addView(timeBtn)
@@ -959,12 +1185,9 @@ class MainActivity : AppCompatActivity() {
 
         val scroll = ScrollView(this).apply { addView(layout) }
 
-        fun saveAll() {
+        fun saveParental() {
             val newPin = pinField.text.toString().trim()
-            isPaperScreenMode = paperModeCheck.isChecked
             prefs.edit()
-                .putBoolean(KEY_PAPER_MODE, isPaperScreenMode)
-                .putBoolean(KEY_ADBLOCK, adBlockCheck.isChecked)
                 .putBoolean(KEY_STRICT_MODE, strictCheck.isChecked)
                 .putString(KEY_WHITELIST, whitelistField.text.toString().trim())
                 .putInt(KEY_DIGEST_HOUR, selectedHour)
@@ -978,16 +1201,14 @@ class MainActivity : AppCompatActivity() {
                 }
                 .apply()
 
-            applyPaperScreenCss(webView)
-            applyAdBlockCss(webView)
             scheduleDailyDigest(this@MainActivity)
         }
 
         AlertDialog.Builder(this)
-            .setTitle("Ebeveyn Menüsü")
+            .setTitle("Ebeveyn Kontrolü")
             .setView(scroll)
             .setPositiveButton("Şimdi Mail Gönder") { _, _ ->
-                saveAll()
+                saveParental()
                 sendSilentOrFallback(
                     smtpUserField.text.toString().trim(),
                     smtpPassField.text.toString().trim(),
@@ -998,7 +1219,7 @@ class MainActivity : AppCompatActivity() {
                 )
             }
             .setNeutralButton("Kaydet") { _, _ ->
-                saveAll()
+                saveParental()
                 Toast.makeText(this, "Ebeveyn ayarları kaydedildi (${fmtTime(selectedHour, selectedMinute)}).", Toast.LENGTH_SHORT).show()
             }
             .setNegativeButton("Kapat", null)
@@ -1020,7 +1241,7 @@ class MainActivity : AppCompatActivity() {
         }
         val dateStr = SimpleDateFormat("dd.MM.yyyy", Locale("tr", "TR")).format(Date())
         val nameTag = if (childName.isNotEmpty()) "$childName - " else ""
-        val subject = "PaperScreen Gün Sonu Raporu - ${nameTag}$dateStr"
+        val subject = "BamBam Gün Sonu Raporu - ${nameTag}$dateStr"
         val body = buildSmartReport(dateStr, childName, historyArr, searchArr)
 
         if (sender.isNotEmpty() && pass.isNotEmpty()) {

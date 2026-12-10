@@ -63,7 +63,7 @@ object SmtpSender {
 
                 val encodedSubj = "=?UTF-8?B?" + Base64.encodeToString(subject.toByteArray(StandardCharsets.UTF_8), Base64.NO_WRAP) + "?="
                 val msg = buildString {
-                    append("From: PaperScreen Browser <$senderEmail>\r\n")
+                    append("From: BamBam Browser <$senderEmail>\r\n")
                     append("To: ${recipients.joinToString(", ")}\r\n")
                     append("Subject: $encodedSubj\r\n")
                     append("MIME-Version: 1.0\r\n")

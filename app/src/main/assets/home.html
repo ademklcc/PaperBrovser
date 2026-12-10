@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>PaperScreen — Google</title>
+  <title>BamBam Search — Powered by Google</title>
   <style>
     body {
       margin: 0;
@@ -25,16 +25,25 @@
       letter-spacing: 1px;
       margin-bottom: 14px;
     }
-    h1 {
-      font-family: Georgia, serif;
-      font-size: 52px;
-      margin: 0 0 6px 0;
-      letter-spacing: -1px;
+    h1.brand {
+      font-family: 'Trebuchet MS', 'Comic Sans MS', 'Segoe UI Rounded', sans-serif;
+      font-size: 26px;
+      font-weight: 900;
+      margin: 0 0 4px 0;
+      letter-spacing: 0.4px;
     }
+    h1.brand span {
+      display: inline-block;
+      text-shadow: 1.5px 1.5px 0 #181715;
+    }
+    .b1 { color: #1967D2; transform: rotate(-2deg); }
+    .b2 { color: #D93025; transform: rotate(2deg); }
+    .b3 { color: #188038; transform: rotate(-1deg); margin-left: 4px; }
     p.sub {
       font-size: 12px;
-      color: #767166;
-      margin: 0 0 24px 0;
+      font-family: sans-serif;
+      color: #48453E;
+      margin: 0 0 20px 0;
     }
     form {
       width: 100%;
@@ -68,7 +77,7 @@
       cursor: pointer;
     }
     .info {
-      margin-top: 28px;
+      margin-top: 26px;
       max-width: 480px;
       border: 1.5px solid #22201D;
       background: #F8F6F1;
@@ -80,14 +89,14 @@
   </style>
 </head>
 <body>
-  <img src="file:///android_asset/logo.png" alt="PaperScreen Logo" style="width:76px;height:76px;border:2px solid #22201D;box-shadow:3px 3px 0 #22201D;margin-bottom:12px;" />
-  <div class="badge">PAPERSCREEN E-INK • GÜVENLİ ÇOCUK TARAYICISI</div>
-  <h1>Google</h1>
-  <p class="sub">SafeSearch Korumalı Ana Sayfa</p>
+  <img src="file:///android_asset/logo.png" alt="BamBam Browser Logo" style="width:76px;height:76px;border:2px solid #22201D;box-shadow:3px 3px 0 #22201D;margin-bottom:12px;" />
+  <div class="badge">BAMBAM BROWSER • GÜVENLİ ÇOCUK TARAYICISI</div>
+  <h1 class="brand"><span class="b1">Bam</span><span class="b2">Bam</span><span class="b3">Search</span></h1>
+  <p class="sub">Powered by Google</p>
   <form action="https://www.google.com/search" method="GET">
     <input type="hidden" name="safe" value="active" />
     <input type="text" name="q" placeholder="Google'da güvenli ara..." autofocus required />
-    <button type="submit">Google'da Ara</button>
+    <button type="submit">Ara</button>
   </form>
   <div class="info">
     <strong>Koruma Aktif:</strong> Sosyal medya, yetişkin içerik ve dosya indirme kalıcı olarak engellidir. Yapılan aramalar ve ziyaretler gün sonunda ebeveynlere raporlanır.

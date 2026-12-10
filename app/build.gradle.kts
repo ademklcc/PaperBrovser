@@ -16,7 +16,7 @@ android {
     }
 
     base {
-        archivesName.set("paperscreen-browser")
+        archivesName.set("bambam-browser")
     }
 
     buildTypes {

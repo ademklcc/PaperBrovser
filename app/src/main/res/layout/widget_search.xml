@@ -23,7 +23,7 @@
         android:layout_width="0dp"
         android:layout_height="wrap_content"
         android:layout_weight="1"
-        android:text="PaperScreen • Google'da güvenli ara..."
+        android:text="BamBam Browser • Google'da güvenli ara..."
         android:textColor="#48453E"
         android:textSize="13sp"
         android:fontFamily="monospace"

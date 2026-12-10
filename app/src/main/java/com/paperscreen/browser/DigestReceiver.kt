@@ -25,7 +25,7 @@ class DigestReceiver : BroadcastReceiver() {
 
         val dateStr = SimpleDateFormat("dd.MM.yyyy", Locale("tr", "TR")).format(Date())
         val nameTag = if (childName.isNotEmpty()) "$childName - " else ""
-        val subject = "PaperScreen Gün Sonu Raporu - ${nameTag}$dateStr"
+        val subject = "BamBam Gün Sonu Raporu - ${nameTag}$dateStr"
         val body = MainActivity.buildSmartReport(dateStr, childName, historyArr, searchArr)
 
         val pendingResult = goAsync()

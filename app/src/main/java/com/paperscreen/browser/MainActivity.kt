@@ -18,7 +18,13 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
+import android.webkit.ValueCallback
+import android.webkit.WebChromeClient
 import android.webkit.WebViewClient
+import android.widget.FrameLayout
+import androidx.activity.result.contract.ActivityResultContracts
+import com.journeyapps.barcodescanner.ScanContract
+import com.journeyapps.barcodescanner.ScanOptions
 import android.widget.Button
 import android.widget.CheckBox
 import android.widget.EditText
@@ -41,10 +47,34 @@ import java.util.Locale
 
 class MainActivity : AppCompatActivity() {
 
-    private lateinit var webView: WebView
+    private lateinit var webContainer: FrameLayout
     private lateinit var urlInput: EditText
     private lateinit var statusText: TextView
+    private lateinit var btnTabs: Button
+    private val tabs = mutableListOf<WebView>()
+    private var activeTabIndex = 0
     private var isPaperScreenMode = true
+    private var filePathCallback: ValueCallback<Array<Uri>>? = null
+
+    private val qrLauncher = registerForActivityResult(ScanContract()) { result ->
+        val contents = result.contents?.trim()
+        if (!contents.isNullOrEmpty()) {
+            navigateInput(contents)
+        }
+    }
+
+    private val fileChooserLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        val uris: Array<Uri>? = if (result.resultCode == RESULT_OK && result.data?.data != null) {
+            arrayOf(result.data!!.data!!)
+        } else {
+            null
+        }
+        filePathCallback?.onReceiveValue(uris)
+        filePathCallback = null
+    }
+
+    private val webView: WebView
+        get() = tabs[activeTabIndex]
 
     companion object {
         private const val HOME_URL = "file:///android_asset/home.html"
@@ -219,10 +249,12 @@ class MainActivity : AppCompatActivity() {
 
         scheduleDailyDigest(this)
 
-        webView = findViewById(R.id.webView)
+        webContainer = findViewById(R.id.webContainer)
         urlInput = findViewById(R.id.urlInput)
         statusText = findViewById(R.id.statusText)
+        btnTabs = findViewById(R.id.btnTabs)
 
+        val btnLens: Button = findViewById(R.id.btnLens)
         val btnGo: Button = findViewById(R.id.btnGo)
         val btnBack: Button = findViewById(R.id.btnBack)
         val btnForward: Button = findViewById(R.id.btnForward)
@@ -231,20 +263,97 @@ class MainActivity : AppCompatActivity() {
         val btnReload: Button = findViewById(R.id.btnReload)
         val btnParentMenu: Button = findViewById(R.id.btnParentMenu)
 
+        btnLens.setOnClickListener { openGoogleLensDialog() }
+        val btnQr: Button = findViewById(R.id.btnQr)
+        btnQr.setOnClickListener {
+            val options = ScanOptions().apply {
+                setDesiredBarcodeFormats(ScanOptions.QR_CODE)
+                setPrompt("PaperScreen QR Okuyucu — Kodu çerçeveye hizalayın")
+                setBeepEnabled(false)
+                setOrientationLocked(false)
+            }
+            qrLauncher.launch(options)
+        }
+        btnTabs.setOnClickListener { showTabsDialog() }
+        btnGo.setOnClickListener { navigateInput(urlInput.text.toString()) }
+        btnBack.setOnClickListener { if (webView.canGoBack()) webView.goBack() }
+        btnForward.setOnClickListener { if (webView.canGoForward()) webView.goForward() }
+        btnHome.setOnClickListener { webView.loadUrl(HOME_URL) }
+        btnBookmarks.setOnClickListener { showBookmarksDialog() }
+        btnReload.setOnClickListener { webView.reload() }
+        btnParentMenu.setOnClickListener { requestParentPinThenOpenSettings() }
 
-        webView.settings.apply {
+        urlInput.setOnEditorActionListener { _, actionId, _ ->
+            if (actionId == EditorInfo.IME_ACTION_GO || actionId == EditorInfo.IME_ACTION_DONE) {
+                navigateInput(urlInput.text.toString())
+                true
+            } else {
+                false
+            }
+        }
+
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                if (webView.canGoBack()) webView.goBack() else finish()
+            }
+        })
+
+        createTab(HOME_URL)
+
+        // Ask First & Last Name once on initial launch
+        val childName = prefs.getString(KEY_CHILD_NAME, "") ?: ""
+        if (childName.isEmpty()) {
+            askChildNameOnce()
+        } else if (intent?.getBooleanExtra("FOCUS_SEARCH", false) == true) {
+            focusSearchBar()
+        }
+    }
+
+    @SuppressLint("SetJavaScriptEnabled")
+    private fun createTab(initialUrl: String) {
+        val wv = WebView(this)
+        wv.layoutParams = FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT,
+            FrameLayout.LayoutParams.MATCH_PARENT
+        )
+        wv.setBackgroundColor(Color.parseColor("#F2EFE9"))
+        wv.settings.apply {
             javaScriptEnabled = true
             domStorageEnabled = true
             mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
             useWideViewPort = true
             loadWithOverviewMode = true
+            textZoom = 100
+            setSupportZoom(true)
+            builtInZoomControls = true
+            displayZoomControls = false
+            layoutAlgorithm = WebSettings.LayoutAlgorithm.TEXT_AUTOSIZING
         }
-
-        webView.setDownloadListener { _, _, _, _, _ ->
+        wv.setDownloadListener { _, _, _, _, _ ->
             Toast.makeText(this, "Güvenlik nedeniyle dosya indirme engellidir.", Toast.LENGTH_SHORT).show()
         }
-
-        webView.webViewClient = object : WebViewClient() {
+        wv.webChromeClient = object : WebChromeClient() {
+            override fun onShowFileChooser(
+                webView: WebView?,
+                filePathCallback: ValueCallback<Array<Uri>>?,
+                fileChooserParams: FileChooserParams?
+            ): Boolean {
+                this@MainActivity.filePathCallback?.onReceiveValue(null)
+                this@MainActivity.filePathCallback = filePathCallback
+                val intent = Intent(Intent.ACTION_GET_CONTENT).apply {
+                    addCategory(Intent.CATEGORY_OPENABLE)
+                    type = "image/*"
+                }
+                try {
+                    fileChooserLauncher.launch(Intent.createChooser(intent, "Görsel Seç"))
+                } catch (e: Exception) {
+                    this@MainActivity.filePathCallback = null
+                    return false
+                }
+                return true
+            }
+        }
+        wv.webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
                 val url = request?.url?.toString() ?: return false
                 if (url.startsWith("file:///android_asset/")) return false
@@ -281,22 +390,26 @@ class MainActivity : AppCompatActivity() {
 
             override fun doUpdateVisitedHistory(view: WebView?, url: String?, isReload: Boolean) {
                 super.doUpdateVisitedHistory(view, url, isReload)
+                applyResponsiveViewport(view)
                 applyPaperScreenCss(view)
                 applyAdBlockCss(view)
             }
 
             override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
                 super.onPageStarted(view, url, favicon)
-                if (url != null && !url.startsWith("file:///android_asset/")) {
-                    urlInput.setText(url)
-                    statusText.text = "Yükleniyor: $url"
-                } else {
-                    urlInput.setText("")
+                if (view == webView) {
+                    if (url != null && !url.startsWith("file:///android_asset/")) {
+                        urlInput.setText(url)
+                        statusText.text = "Yükleniyor: $url"
+                    } else {
+                        urlInput.setText("")
+                    }
                 }
             }
 
             override fun onPageFinished(view: WebView?, url: String?) {
                 super.onPageFinished(view, url)
+                applyResponsiveViewport(view)
                 applyPaperScreenCss(view)
                 applyAdBlockCss(view)
 
@@ -316,47 +429,99 @@ class MainActivity : AppCompatActivity() {
 
                 if (url != null && !url.startsWith("file:///android_asset/")) {
                     logVisit(url, "ZİYARET")
-                    val modeTag = if (isPaperScreenMode) "PaperScreen E-Ink" else "Normal Mod"
-                    statusText.text = "$modeTag: ${view?.title ?: url}"
-                } else {
+                    if (view == webView) {
+                        val modeTag = if (isPaperScreenMode) "PaperScreen E-Ink" else "Normal Mod"
+                        statusText.text = "$modeTag: ${view.title ?: url}"
+                    }
+                } else if (view == webView) {
                     val modeTag = if (isPaperScreenMode) "PaperScreen E-Ink" else "Normal Mod"
                     statusText.text = "$modeTag • Çocuk Kalkanı Aktif"
                 }
             }
         }
 
-        btnGo.setOnClickListener { navigateInput(urlInput.text.toString()) }
-        btnBack.setOnClickListener { if (webView.canGoBack()) webView.goBack() }
-        btnForward.setOnClickListener { if (webView.canGoForward()) webView.goForward() }
-        btnHome.setOnClickListener { webView.loadUrl(HOME_URL) }
-        btnBookmarks.setOnClickListener { showBookmarksDialog() }
-        btnReload.setOnClickListener { webView.reload() }
-        btnParentMenu.setOnClickListener { requestParentPinThenOpenSettings() }
+        tabs.add(wv)
+        switchTab(tabs.size - 1)
+        wv.loadUrl(initialUrl)
+    }
 
-        urlInput.setOnEditorActionListener { _, actionId, _ ->
-            if (actionId == EditorInfo.IME_ACTION_GO || actionId == EditorInfo.IME_ACTION_DONE) {
-                navigateInput(urlInput.text.toString())
-                true
-            } else {
-                false
-            }
+    private fun switchTab(index: Int) {
+        if (index !in tabs.indices) return
+        activeTabIndex = index
+        webContainer.removeAllViews()
+        webContainer.addView(tabs[activeTabIndex])
+        btnTabs.text = "[${tabs.size}]"
+        val curUrl = tabs[activeTabIndex].url ?: HOME_URL
+        if (curUrl.startsWith("file:///android_asset/")) {
+            urlInput.setText("")
+            val modeTag = if (isPaperScreenMode) "PaperScreen E-Ink" else "Normal Mod"
+            statusText.text = "$modeTag • Çocuk Kalkanı Aktif"
+        } else {
+            urlInput.setText(curUrl)
+            val modeTag = if (isPaperScreenMode) "PaperScreen E-Ink" else "Normal Mod"
+            statusText.text = "$modeTag: ${tabs[activeTabIndex].title ?: curUrl}"
         }
+    }
 
-        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
-            override fun handleOnBackPressed() {
-                if (webView.canGoBack()) webView.goBack() else finish()
-            }
-        })
-
-        webView.loadUrl(HOME_URL)
-
-        // Ask First & Last Name once on initial launch
-        val childName = prefs.getString(KEY_CHILD_NAME, "") ?: ""
-        if (childName.isEmpty()) {
-            askChildNameOnce()
-        } else if (intent?.getBooleanExtra("FOCUS_SEARCH", false) == true) {
-            focusSearchBar()
+    private fun closeTab(index: Int) {
+        if (tabs.size <= 1) {
+            tabs[0].loadUrl(HOME_URL)
+            return
         }
+        val removed = tabs.removeAt(index)
+        removed.destroy()
+        val nextIdx = (index - 1).coerceAtLeast(0).coerceAtMost(tabs.size - 1)
+        switchTab(nextIdx)
+    }
+
+    private fun showTabsDialog() {
+        val labels = tabs.mapIndexed { idx, wv ->
+            val prefix = if (idx == activeTabIndex) "● " else "○ "
+            val title = wv.title?.takeIf { it.isNotBlank() } ?: "Google Ana Sayfa"
+            "$prefix${idx + 1}. $title"
+        }.toTypedArray()
+
+        AlertDialog.Builder(this)
+            .setTitle("Açık Sekmeler (${tabs.size})")
+            .setItems(labels) { _, which ->
+                switchTab(which)
+            }
+            .setPositiveButton("+ Yeni Sekme") { _, _ ->
+                createTab(HOME_URL)
+            }
+            .setNeutralButton("Aktif Sekmeyi Kapat") { _, _ ->
+                closeTab(activeTabIndex)
+            }
+            .setNegativeButton("İptal", null)
+            .show()
+    }
+
+    private fun openGoogleLensDialog() {
+        val options = arrayOf(
+            "Google Lens Uygulamasını Aç (Kamera)",
+            "Tarayıcıda Görsel ile Ara (lens.google.com)"
+        )
+        AlertDialog.Builder(this)
+            .setTitle("Google Lens")
+            .setItems(options) { _, which ->
+                if (which == 0) {
+                    val lensIntent = Intent(Intent.ACTION_VIEW, Uri.parse("google://lens"))
+                    try {
+                        startActivity(lensIntent)
+                    } catch (e: Exception) {
+                        val pkgIntent = packageManager.getLaunchIntentForPackage("com.google.ar.lens")
+                        if (pkgIntent != null) {
+                            startActivity(pkgIntent)
+                        } else {
+                            webView.loadUrl("https://lens.google.com/upload")
+                        }
+                    }
+                } else {
+                    webView.loadUrl("https://lens.google.com/upload")
+                }
+            }
+            .setNegativeButton("İptal", null)
+            .show()
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -462,6 +627,11 @@ class MainActivity : AppCompatActivity() {
         } catch (e: Exception) {
             false
         }
+    }
+
+    private fun applyResponsiveViewport(view: WebView?) {
+        val js = "(function(){if(!document.querySelector('meta[name=viewport]')){var m=document.createElement('meta');m.name='viewport';m.content='width=device-width, initial-scale=1.0, maximum-scale=3.0';document.head&&document.head.appendChild(m);}var el=document.getElementById('paperscreen-responsive-style');if(!el){el=document.createElement('style');el.id='paperscreen-responsive-style';el.textContent='html,body{max-width:100vw !important;overflow-x:hidden !important;word-wrap:break-word !important;} img,video,picture,svg,iframe,table{max-width:100% !important;height:auto !important;}';document.head&&document.head.appendChild(el);}})();"
+        view?.evaluateJavascript(js, null)
     }
 
     private fun applyAdBlockCss(view: WebView?) {

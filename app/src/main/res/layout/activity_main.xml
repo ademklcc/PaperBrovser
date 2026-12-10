@@ -82,10 +82,21 @@
             android:fontFamily="monospace" />
 
         <androidx.appcompat.widget.AppCompatButton
-            android:id="@+id/btnGo"
-            android:layout_width="56dp"
+            android:id="@+id/btnLens"
+            android:layout_width="44dp"
             android:layout_height="44dp"
             android:layout_marginStart="6dp"
+            android:text="📷"
+            android:textColor="#181715"
+            android:background="@drawable/retro_btn_paper"
+            android:padding="0dp"
+            android:textSize="17sp" />
+
+        <androidx.appcompat.widget.AppCompatButton
+            android:id="@+id/btnGo"
+            android:layout_width="50dp"
+            android:layout_height="44dp"
+            android:layout_marginStart="5dp"
             android:text="GİT"
             android:textColor="#F8F6F1"
             android:background="@drawable/retro_btn_ink"
@@ -157,6 +168,34 @@
             android:fontFamily="monospace" />
 
         <androidx.appcompat.widget.AppCompatButton
+            android:id="@+id/btnQr"
+            android:layout_width="0dp"
+            android:layout_weight="1"
+            android:layout_height="44dp"
+            android:layout_marginStart="6dp"
+            android:text="QR"
+            android:textColor="#181715"
+            android:background="@drawable/retro_btn_paper"
+            android:padding="0dp"
+            android:textSize="13sp"
+            android:textStyle="bold"
+            android:fontFamily="monospace" />
+
+        <androidx.appcompat.widget.AppCompatButton
+            android:id="@+id/btnTabs"
+            android:layout_width="0dp"
+            android:layout_weight="1"
+            android:layout_height="44dp"
+            android:layout_marginStart="6dp"
+            android:text="[1]"
+            android:textColor="#181715"
+            android:background="@drawable/retro_btn_paper"
+            android:padding="0dp"
+            android:textSize="13sp"
+            android:textStyle="bold"
+            android:fontFamily="monospace" />
+
+        <androidx.appcompat.widget.AppCompatButton
             android:id="@+id/btnReload"
             android:layout_width="0dp"
             android:layout_weight="1"
@@ -175,8 +214,8 @@
         android:layout_height="2dp"
         android:background="#22201D" />
 
-    <WebView
-        android:id="@+id/webView"
+    <FrameLayout
+        android:id="@+id/webContainer"
         android:layout_width="match_parent"
         android:layout_height="0dp"
         android:layout_weight="1"

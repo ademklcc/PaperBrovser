@@ -4,6 +4,8 @@
 
     <application
         android:allowBackup="true"
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher"
         android:label="PaperScreen Browser"
         android:supportsRtl="true"
         android:theme="@style/Theme.PaperScreen"
@@ -17,5 +19,9 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <receiver
+            android:name=".DigestReceiver"
+            android:exported="false" />
     </application>
 </manifest>

@@ -1,12 +1,16 @@
 package com.paperscreen.browser
 
 import android.annotation.SuppressLint
+import android.app.AlarmManager
 import android.app.AlertDialog
+import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
+import android.graphics.Color
 import android.net.Uri
 import android.os.Bundle
+import android.text.InputType
 import android.view.inputmethod.EditorInfo
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
@@ -14,17 +18,22 @@ import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Button
+import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayInputStream
 import java.net.URLEncoder
 import java.text.SimpleDateFormat
+import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 
@@ -33,23 +42,114 @@ class MainActivity : AppCompatActivity() {
     private lateinit var webView: WebView
     private lateinit var urlInput: EditText
     private lateinit var statusText: TextView
+    private lateinit var btnMode: Button
+    private var isPaperScreenMode = true
 
     companion object {
         private const val HOME_URL = "file:///android_asset/home.html"
         private const val BLOCKED_URL = "file:///android_asset/blocked.html"
-        private const val PREFS_NAME = "paperscreen_prefs"
-        private const val KEY_HISTORY = "visit_history"
-        private const val KEY_RECIPIENTS = "email_recipients"
+        const val PREFS_NAME = "paperscreen_prefs"
+        const val KEY_HISTORY = "visit_history"
+        const val KEY_SEARCHES = "search_queries"
+        const val KEY_RECIPIENTS = "email_recipients"
+        const val KEY_SMTP_USER = "smtp_user"
+        const val KEY_SMTP_PASS = "smtp_pass"
+        const val KEY_PAPER_MODE = "paper_mode"
+        const val KEY_PARENT_PIN = "parent_pin"
+        const val KEY_STRICT_MODE = "strict_whitelist_mode"
+        const val KEY_WHITELIST = "whitelist_domains"
 
-        private val LOCKED_SOCIAL_DOMAINS = setOf(
+        const val DEFAULT_RECIPIENTS = "ademklc@gmail.com, tugbaaklc@gmail.com"
+        const val DEFAULT_WHITELIST = "google.com, eba.gov.tr, tr.wikipedia.org, en.wikipedia.org, khanacademy.org, tdk.gov.tr, tubitak.gov.tr"
+
+        private val LOCKED_SOCIAL_AND_ADULT_DOMAINS = setOf(
             "youtube.com", "youtu.be", "m.youtube.com", "music.youtube.com",
             "x.com", "twitter.com", "t.co",
             "tiktok.com", "vm.tiktok.com",
             "instagram.com", "instagr.am",
             "facebook.com", "fb.com", "fb.watch",
             "threads.net", "snapchat.com", "reddit.com",
-            "twitch.tv", "pinterest.com", "discord.com"
+            "twitch.tv", "pinterest.com", "discord.com",
+            "pornhub.com", "xvideos.com", "xnxx.com", "xhamster.com",
+            "onlyfans.com", "redtube.com", "youporn.com", "chaturbate.com",
+            "bet365.com", "1xbet.com", "nesine.com", "bilyoner.com"
         )
+
+        private val BLOCKED_HOST_KEYWORDS = listOf(
+            "porn", "xxx", "xvideo", "xnxx", "hentai", "casino", "bahis", "betting", "kumar"
+        )
+
+        fun buildSmartReport(dateStr: String, historyArr: JSONArray, searchArr: JSONArray): String {
+            var visitedCount = 0
+            var blockedCount = 0
+            val blockedLines = mutableListOf<String>()
+            val allLines = mutableListOf<String>()
+
+            for (i in 0 until historyArr.length()) {
+                val item = historyArr.getJSONObject(i)
+                val time = item.optString("time", "")
+                val status = item.optString("status", "ZİYARET")
+                val url = item.optString("url", "")
+                if (status == "ENGELLENDİ") {
+                    blockedCount++
+                    blockedLines.add("- [$time] $url")
+                } else {
+                    visitedCount++
+                }
+                allLines.add("${i + 1}. [$time] [$status] $url")
+            }
+
+            val sb = StringBuilder()
+            sb.append("PAPERSCREEN BROWSER — GÜN SONU EBEVEYN RAPORU ($dateStr)\n")
+            sb.append("==================================================\n")
+            sb.append("ÖZET:\n")
+            sb.append("- Ziyaret Edilen Sayfa: $visitedCount\n")
+            sb.append("- Engellenen Deneme: $blockedCount\n")
+            sb.append("- Google Arama Sayısı: ${searchArr.length()}\n\n")
+
+            if (blockedLines.isNotEmpty()) {
+                sb.append("DİKKAT — ENGELLENEN SİTE DENEMELERİ:\n")
+                blockedLines.forEach { sb.append(it).append("\n") }
+                sb.append("\n")
+            }
+
+            if (searchArr.length() > 0) {
+                sb.append("GOOGLE'DA ARANAN KELİMELER:\n")
+                for (i in 0 until searchArr.length()) {
+                    val s = searchArr.getJSONObject(i)
+                    sb.append("- [${s.optString("time", "")}] \"${s.optString("query", "")}\"\n")
+                }
+                sb.append("\n")
+            }
+
+            sb.append("TÜM ZİYARET GEÇMİŞİ:\n")
+            if (allLines.isEmpty()) {
+                sb.append("Kayıtlı site ziyareti yok.\n")
+            } else {
+                allLines.forEach { sb.append(it).append("\n") }
+            }
+            return sb.toString()
+        }
+
+        fun scheduleDailyDigest(context: Context) {
+            val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+            val intent = Intent(context, DigestReceiver::class.java)
+            val pending = PendingIntent.getBroadcast(
+                context,
+                1001,
+                intent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            val cal = Calendar.getInstance().apply {
+                set(Calendar.HOUR_OF_DAY, 22)
+                set(Calendar.MINUTE, 0)
+                set(Calendar.SECOND, 0)
+                if (timeInMillis <= System.currentTimeMillis()) {
+                    add(Calendar.DAY_OF_YEAR, 1)
+                }
+            }
+            alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, cal.timeInMillis, pending)
+        }
     }
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -57,15 +157,36 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
 
+        val rootLayout: LinearLayout = findViewById(R.id.rootLayout)
+        ViewCompat.setOnApplyWindowInsetsListener(rootLayout) { view, insets ->
+            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
+            view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+            insets
+        }
+
+        val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        if (!prefs.contains(KEY_RECIPIENTS)) {
+            prefs.edit().putString(KEY_RECIPIENTS, DEFAULT_RECIPIENTS).apply()
+        }
+        if (!prefs.contains(KEY_WHITELIST)) {
+            prefs.edit().putString(KEY_WHITELIST, DEFAULT_WHITELIST).apply()
+        }
+        isPaperScreenMode = prefs.getBoolean(KEY_PAPER_MODE, true)
+
+        scheduleDailyDigest(this)
+
         webView = findViewById(R.id.webView)
         urlInput = findViewById(R.id.urlInput)
         statusText = findViewById(R.id.statusText)
+        btnMode = findViewById(R.id.btnMode)
 
         val btnBack: Button = findViewById(R.id.btnBack)
         val btnForward: Button = findViewById(R.id.btnForward)
         val btnHome: Button = findViewById(R.id.btnHome)
         val btnReload: Button = findViewById(R.id.btnReload)
         val btnDigest: Button = findViewById(R.id.btnDigest)
+
+        updateModeButton()
 
         webView.settings.apply {
             javaScriptEnabled = true
@@ -75,20 +196,40 @@ class MainActivity : AppCompatActivity() {
             loadWithOverviewMode = true
         }
 
+        // Block all file/APK downloads for child safety
+        webView.setDownloadListener { _, _, _, _, _ ->
+            Toast.makeText(this, "Güvenlik nedeniyle dosya indirme engellidir.", Toast.LENGTH_SHORT).show()
+        }
+
         webView.webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
                 val url = request?.url?.toString() ?: return false
-                if (isBlockedUrl(url)) {
+                if (url.startsWith("file:///android_asset/")) return false
+
+                if (isBlockedOrRestrictedUrl(url)) {
                     logVisit(url, "ENGELLENDİ")
                     view?.loadUrl(BLOCKED_URL)
                     return true
+                }
+
+                // Enforce Google SafeSearch (&safe=active) and log search queries
+                val uri = Uri.parse(url)
+                val host = (uri.host ?: "").lowercase(Locale.ROOT)
+                if (host.contains("google.") && uri.path?.startsWith("/search") == true) {
+                    val q = uri.getQueryParameter("q")
+                    if (!q.isNullOrBlank()) logSearchQuery(q)
+                    if (uri.getQueryParameter("safe") != "active") {
+                        val safeUri = uri.buildUpon().appendQueryParameter("safe", "active").build().toString()
+                        view?.loadUrl(safeUri)
+                        return true
+                    }
                 }
                 return false
             }
 
             override fun shouldInterceptRequest(view: WebView?, request: WebResourceRequest?): WebResourceResponse? {
                 val url = request?.url?.toString() ?: return null
-                if (isBlockedUrl(url)) {
+                if (!url.startsWith("file:///android_asset/") && isHardBlockedDomain(url)) {
                     return WebResourceResponse("text/plain", "UTF-8", ByteArrayInputStream(ByteArray(0)))
                 }
                 return super.shouldInterceptRequest(view, request)
@@ -106,23 +247,33 @@ class MainActivity : AppCompatActivity() {
 
             override fun onPageFinished(view: WebView?, url: String?) {
                 super.onPageFinished(view, url)
-                val cssScript = "(function(){if(!document.getElementById('paperscreen-eink-style')){var s=document.createElement('style');s.id='paperscreen-eink-style';s.innerHTML='html{filter:grayscale(100%) contrast(1.08) sepia(12%) !important;}';document.head.appendChild(s);}})();"
-                view?.evaluateJavascript(cssScript, null)
+                applyPaperScreenCss(view)
 
                 if (url != null && !url.startsWith("file:///android_asset/")) {
                     logVisit(url, "ZİYARET")
-                    statusText.text = "PaperScreen E-Ink: ${view?.title ?: url}"
+                    val modeTag = if (isPaperScreenMode) "PaperScreen E-Ink" else "Normal Mod"
+                    statusText.text = "$modeTag: ${view?.title ?: url}"
                 } else {
-                    statusText.text = "PaperScreen E-Ink • Sosyal Medya Kilitli"
+                    val modeTag = if (isPaperScreenMode) "PaperScreen E-Ink" else "Normal Mod"
+                    statusText.text = "$modeTag • Çocuk Kalkanı Aktif"
                 }
             }
+        }
+
+        btnMode.setOnClickListener {
+            isPaperScreenMode = !isPaperScreenMode
+            prefs.edit().putBoolean(KEY_PAPER_MODE, isPaperScreenMode).apply()
+            updateModeButton()
+            applyPaperScreenCss(webView)
+            val msg = if (isPaperScreenMode) "PaperScreen E-Ink Modu Açıldı" else "Normal Renkli Mod Açıldı"
+            Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
         }
 
         btnBack.setOnClickListener { if (webView.canGoBack()) webView.goBack() }
         btnForward.setOnClickListener { if (webView.canGoForward()) webView.goForward() }
         btnHome.setOnClickListener { webView.loadUrl(HOME_URL) }
         btnReload.setOnClickListener { webView.reload() }
-        btnDigest.setOnClickListener { showDigestDialog() }
+        btnDigest.setOnClickListener { requestParentPinThenOpenSettings() }
 
         urlInput.setOnEditorActionListener { _, actionId, _ ->
             if (actionId == EditorInfo.IME_ACTION_GO || actionId == EditorInfo.IME_ACTION_DONE) {
@@ -142,11 +293,32 @@ class MainActivity : AppCompatActivity() {
         webView.loadUrl(HOME_URL)
     }
 
+    private fun updateModeButton() {
+        if (isPaperScreenMode) {
+            btnMode.text = "E-INK"
+            btnMode.setBackgroundColor(Color.parseColor("#181715"))
+            btnMode.setTextColor(Color.parseColor("#F8F6F1"))
+        } else {
+            btnMode.text = "NORMAL"
+            btnMode.setBackgroundColor(Color.parseColor("#F8F6F1"))
+            btnMode.setTextColor(Color.parseColor("#181715"))
+        }
+    }
+
+    private fun applyPaperScreenCss(view: WebView?) {
+        val js = if (isPaperScreenMode) {
+            "(function(){var el=document.getElementById('paperscreen-eink-style');if(!el){el=document.createElement('style');el.id='paperscreen-eink-style';el.innerHTML='html{filter:grayscale(100%) contrast(1.12) sepia(18%) !important;background-color:#F2EFE9 !important;}';document.head.appendChild(el);}})();"
+        } else {
+            "(function(){var el=document.getElementById('paperscreen-eink-style');if(el){el.remove();}})();"
+        }
+        view?.evaluateJavascript(js, null)
+    }
+
     private fun navigateInput(raw: String) {
         val input = raw.trim()
         if (input.isEmpty()) return
 
-        if (isBlockedUrl(input)) {
+        if (isBlockedOrRestrictedUrl(input)) {
             logVisit(input, "ENGELLENDİ")
             webView.loadUrl(BLOCKED_URL)
             return
@@ -157,10 +329,11 @@ class MainActivity : AppCompatActivity() {
         } else if (!input.contains(" ") && input.contains(".")) {
             "https://$input"
         } else {
-            "https://www.google.com/search?q=" + URLEncoder.encode(input, "UTF-8")
+            logSearchQuery(input)
+            "https://www.google.com/search?safe=active&q=" + URLEncoder.encode(input, "UTF-8")
         }
 
-        if (isBlockedUrl(target)) {
+        if (isBlockedOrRestrictedUrl(target)) {
             logVisit(target, "ENGELLENDİ")
             webView.loadUrl(BLOCKED_URL)
         } else {
@@ -168,13 +341,34 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun isBlockedUrl(raw: String): Boolean {
+    private fun isHardBlockedDomain(raw: String): Boolean {
         return try {
             val normalized = if (raw.startsWith("http")) raw else "https://$raw"
             val host = (Uri.parse(normalized).host ?: "").lowercase(Locale.ROOT).removePrefix("www.")
-            LOCKED_SOCIAL_DOMAINS.any { host == it || host.endsWith(".$it") }
+            if (LOCKED_SOCIAL_AND_ADULT_DOMAINS.any { host == it || host.endsWith(".$it") }) return true
+            if (BLOCKED_HOST_KEYWORDS.any { host.contains(it) }) return true
+            false
         } catch (e: Exception) {
             false
+        }
+    }
+
+    private fun isBlockedOrRestrictedUrl(raw: String): Boolean {
+        if (isHardBlockedDomain(raw)) return true
+        val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val strictMode = prefs.getBoolean(KEY_STRICT_MODE, false)
+        if (!strictMode) return false
+
+        return try {
+            val normalized = if (raw.startsWith("http")) raw else "https://$raw"
+            val host = (Uri.parse(normalized).host ?: "").lowercase(Locale.ROOT).removePrefix("www.")
+            if (host.isEmpty()) return false
+            val whitelistRaw = prefs.getString(KEY_WHITELIST, DEFAULT_WHITELIST) ?: DEFAULT_WHITELIST
+            val allowed = whitelistRaw.split(",").map { it.trim().lowercase(Locale.ROOT).removePrefix("www.") }.filter { it.isNotEmpty() }
+            val isAllowed = allowed.any { host == it || host.endsWith(".$it") } || host.endsWith("gstatic.com") || host.endsWith("googleapis.com")
+            !isAllowed
+        } catch (e: Exception) {
+            true
         }
     }
 
@@ -191,65 +385,195 @@ class MainActivity : AppCompatActivity() {
         prefs.edit().putString(KEY_HISTORY, arr.toString()).apply()
     }
 
+    private fun logSearchQuery(query: String) {
+        val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val arr = JSONArray(prefs.getString(KEY_SEARCHES, "[]") ?: "[]")
+        val timeStr = SimpleDateFormat("HH:mm:ss", Locale("tr", "TR")).format(Date())
+        val obj = JSONObject().apply {
+            put("query", query)
+            put("time", timeStr)
+        }
+        arr.put(obj)
+        prefs.edit().putString(KEY_SEARCHES, arr.toString()).apply()
+    }
+
+    private fun requestParentPinThenOpenSettings() {
+        val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val savedPin = prefs.getString(KEY_PARENT_PIN, "") ?: ""
+
+        val pinInput = EditText(this).apply {
+            inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD
+            hint = if (savedPin.isEmpty()) "Yeni 4 haneli ebeveyn PIN'i belirleyin" else "Ebeveyn PIN'ini girin"
+        }
+
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(48, 24, 48, 8)
+            addView(pinInput)
+        }
+
+        AlertDialog.Builder(this)
+            .setTitle(if (savedPin.isEmpty()) "Ebeveyn PIN Oluştur" else "Ebeveyn Doğrulaması")
+            .setMessage(if (savedPin.isEmpty()) "Çocukların ayarları değiştirmemesi için 4 haneli bir PIN belirleyin." else "Ayarlara erişmek için ebeveyn PIN'ini girin.")
+            .setView(container)
+            .setPositiveButton("Devam") { _, _ ->
+                val entered = pinInput.text.toString().trim()
+                if (savedPin.isEmpty()) {
+                    if (entered.length < 4) {
+                        Toast.makeText(this, "PIN en az 4 haneli olmalıdır.", Toast.LENGTH_SHORT).show()
+                    } else {
+                        prefs.edit().putString(KEY_PARENT_PIN, entered).apply()
+                        Toast.makeText(this, "Ebeveyn PIN'i kaydedildi.", Toast.LENGTH_SHORT).show()
+                        showDigestDialog()
+                    }
+                } else if (entered == savedPin) {
+                    showDigestDialog()
+                } else {
+                    Toast.makeText(this, "Hatalı PIN!", Toast.LENGTH_SHORT).show()
+                }
+            }
+            .setNegativeButton("İptal", null)
+            .show()
+    }
+
     private fun showDigestDialog() {
         val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        val currentRecipients = prefs.getString(KEY_RECIPIENTS, "") ?: ""
+        val currentRecipients = prefs.getString(KEY_RECIPIENTS, DEFAULT_RECIPIENTS) ?: DEFAULT_RECIPIENTS
+        val currentSmtpUser = prefs.getString(KEY_SMTP_USER, "") ?: ""
+        val currentSmtpPass = prefs.getString(KEY_SMTP_PASS, "") ?: ""
+        val currentStrict = prefs.getBoolean(KEY_STRICT_MODE, false)
+        val currentWhitelist = prefs.getString(KEY_WHITELIST, DEFAULT_WHITELIST) ?: DEFAULT_WHITELIST
+        val currentPin = prefs.getString(KEY_PARENT_PIN, "") ?: ""
+
         val historyArr = JSONArray(prefs.getString(KEY_HISTORY, "[]") ?: "[]")
+        val searchArr = JSONArray(prefs.getString(KEY_SEARCHES, "[]") ?: "[]")
 
         val layout = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(48, 32, 48, 16)
+            setPadding(48, 24, 48, 12)
         }
 
         val info = TextView(this).apply {
-            text = "Bugün kaydedilen ziyaret/deneme sayısı: ${historyArr.length()}\nAlıcı e-posta adreslerini virgülle ayırarak girin:"
-            textSize = 13f
+            text = "Ziyaret: ${historyArr.length()} • Arama: ${searchArr.length()} (Saat 22:00'da otomatik gider)\n\nAlıcılar:"
+            textSize = 12f
         }
         val emailField = EditText(this).apply {
             setText(currentRecipients)
-            hint = "ornek1@mail.com, ornek2@mail.com"
+            textSize = 12f
         }
+        val smtpLabel = TextView(this).apply {
+            text = "\nOnaysız Otomatik Gönderim (Gmail SMTP):"
+            textSize = 12f
+        }
+        val smtpUserField = EditText(this).apply {
+            setText(currentSmtpUser)
+            hint = "gonderici@gmail.com"
+            textSize = 12f
+        }
+        val smtpPassField = EditText(this).apply {
+            setText(currentSmtpPass)
+            hint = "Gmail Uygulama Şifresi (16 hane)"
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+            textSize = 12f
+        }
+
+        val strictCheck = CheckBox(this).apply {
+            text = "Sıkı Mod (Sadece İzin Verilen Siteler)"
+            isChecked = currentStrict
+            textSize = 12f
+        }
+        val whitelistField = EditText(this).apply {
+            setText(currentWhitelist)
+            hint = "google.com, eba.gov.tr, ..."
+            textSize = 11f
+        }
+
+        val pinLabel = TextView(this).apply {
+            text = "\nEbeveyn PIN'i:"
+            textSize = 12f
+        }
+        val pinField = EditText(this).apply {
+            setText(currentPin)
+            inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD
+            textSize = 12f
+        }
+
         layout.addView(info)
         layout.addView(emailField)
+        layout.addView(smtpLabel)
+        layout.addView(smtpUserField)
+        layout.addView(smtpPassField)
+        layout.addView(strictCheck)
+        layout.addView(whitelistField)
+        layout.addView(pinLabel)
+        layout.addView(pinField)
+
+        val scroll = ScrollView(this).apply { addView(layout) }
+
+        fun saveAll() {
+            val newPin = pinField.text.toString().trim()
+            prefs.edit()
+                .putString(KEY_RECIPIENTS, emailField.text.toString().trim())
+                .putString(KEY_SMTP_USER, smtpUserField.text.toString().trim())
+                .putString(KEY_SMTP_PASS, smtpPassField.text.toString().trim())
+                .putBoolean(KEY_STRICT_MODE, strictCheck.isChecked)
+                .putString(KEY_WHITELIST, whitelistField.text.toString().trim())
+                .apply {
+                    if (newPin.length >= 4) putString(KEY_PARENT_PIN, newPin)
+                }
+                .apply()
+        }
 
         AlertDialog.Builder(this)
-            .setTitle("Gün Sonu E-Posta Raporu")
-            .setView(layout)
-            .setPositiveButton("Mail Gönder") { _, _ ->
-                val emails = emailField.text.toString().trim()
-                prefs.edit().putString(KEY_RECIPIENTS, emails).apply()
-                sendDigestEmail(emails, historyArr)
+            .setTitle("Ebeveyn Kontrolü & Gün Sonu Mail")
+            .setView(scroll)
+            .setPositiveButton("Şimdi Otomatik Gönder") { _, _ ->
+                saveAll()
+                sendSilentOrFallback(
+                    smtpUserField.text.toString().trim(),
+                    smtpPassField.text.toString().trim(),
+                    emailField.text.toString().trim(),
+                    historyArr,
+                    searchArr
+                )
             }
             .setNeutralButton("Kaydet") { _, _ ->
-                prefs.edit().putString(KEY_RECIPIENTS, emailField.text.toString().trim()).apply()
-                Toast.makeText(this, "Alıcılar kaydedildi.", Toast.LENGTH_SHORT).show()
+                saveAll()
+                Toast.makeText(this, "Tüm ebeveyn ayarları kaydedildi.", Toast.LENGTH_SHORT).show()
             }
             .setNegativeButton("Kapat", null)
             .show()
     }
 
-    private fun sendDigestEmail(recipients: String, historyArr: JSONArray) {
+    private fun sendSilentOrFallback(
+        sender: String,
+        pass: String,
+        recipientsRaw: String,
+        historyArr: JSONArray,
+        searchArr: JSONArray
+    ) {
+        val recipients = recipientsRaw.split(",").map { it.trim() }.filter { it.isNotEmpty() }
         if (recipients.isEmpty()) {
-            Toast.makeText(this, "Lütfen en az bir e-posta adresi girin.", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "Alıcı adresi boş olamaz.", Toast.LENGTH_SHORT).show()
             return
         }
-        val sb = StringBuilder()
-        sb.append("PaperScreen Browser - Gün Sonu Ziyaret Raporu\n\n")
-        for (i in 0 until historyArr.length()) {
-            val item = historyArr.getJSONObject(i)
-            sb.append("${i + 1}. [${item.getString("time")}] [${item.getString("status")}] ${item.getString("url")}\n")
-        }
+        val dateStr = SimpleDateFormat("dd.MM.yyyy", Locale("tr", "TR")).format(Date())
+        val body = buildSmartReport(dateStr, historyArr, searchArr)
 
-        val intent = Intent(Intent.ACTION_SENDTO).apply {
-            data = Uri.parse("mailto:")
-            putExtra(Intent.EXTRA_EMAIL, recipients.split(",").map { it.trim() }.toTypedArray())
-            putExtra(Intent.EXTRA_SUBJECT, "PaperScreen Gün Sonu Raporu")
-            putExtra(Intent.EXTRA_TEXT, sb.toString())
-        }
-        try {
-            startActivity(Intent.createChooser(intent, "E-posta uygulaması seçin"))
-        } catch (e: Exception) {
-            Toast.makeText(this, "Cihazda e-posta uygulaması bulunamadı.", Toast.LENGTH_SHORT).show()
+        if (sender.isNotEmpty() && pass.isNotEmpty()) {
+            Toast.makeText(this, "Arka planda mail gönderiliyor...", Toast.LENGTH_SHORT).show()
+            Thread {
+                val res = SmtpSender.sendGmailSsl(sender, pass, recipients, "PaperScreen Gün Sonu Raporu - $dateStr", body)
+                runOnUiThread {
+                    if (res.isSuccess) {
+                        Toast.makeText(this, "Mail başarıyla gönderildi!", Toast.LENGTH_LONG).show()
+                    } else {
+                        Toast.makeText(this, "SMTP Hatası: ${res.exceptionOrNull()?.message}", Toast.LENGTH_LONG).show()
+                    }
+                }
+            }.start()
+        } else {
+            Toast.makeText(this, "Onaysız gönderim için Gmail Uygulama Şifresi girin.", Toast.LENGTH_LONG).show()
         }
     }
 }

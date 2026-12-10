@@ -68,7 +68,7 @@
       cursor: pointer;
     }
     .info {
-      margin-top: 32px;
+      margin-top: 28px;
       max-width: 480px;
       border: 1.5px solid #22201D;
       background: #F8F6F1;
@@ -80,15 +80,17 @@
   </style>
 </head>
 <body>
-  <div class="badge">PAPERSCREEN E-INK • ODAK TARAYICISI</div>
+  <img src="file:///android_asset/logo.png" alt="PaperScreen Logo" style="width:76px;height:76px;border:2px solid #22201D;box-shadow:3px 3px 0 #22201D;margin-bottom:12px;" />
+  <div class="badge">PAPERSCREEN E-INK • GÜVENLİ ÇOCUK TARAYICISI</div>
   <h1>Google</h1>
-  <p class="sub">Varsayılan Ana Sayfa</p>
+  <p class="sub">SafeSearch Korumalı Ana Sayfa</p>
   <form action="https://www.google.com/search" method="GET">
-    <input type="text" name="q" placeholder="Google'da ara..." autofocus required />
+    <input type="hidden" name="safe" value="active" />
+    <input type="text" name="q" placeholder="Google'da güvenli ara..." autofocus required />
     <button type="submit">Google'da Ara</button>
   </form>
   <div class="info">
-    <strong>Kilitli Kalkan Aktif:</strong> YouTube, X, TikTok, Instagram ve diğer sosyal medya platformları kalıcı olarak engellidir. Gün içinde gezilen tüm siteler sağ üstteki <strong>✉</strong> düğmesinden belirlediğiniz mail adreslerine iletilir.
+    <strong>Koruma Aktif:</strong> Sosyal medya, yetişkin içerik ve dosya indirme kalıcı olarak engellidir. Yapılan aramalar ve ziyaretler gün sonunda ebeveynlere raporlanır.
   </div>
 </body>
 </html>

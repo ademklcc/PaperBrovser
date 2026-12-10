@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PaperScreen — Google</title>
+  <style>
+    body {
+      margin: 0;
+      padding: 24px 16px;
+      background: #F2EFE9;
+      color: #181715;
+      font-family: monospace;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      min-height: 85vh;
+    }
+    .badge {
+      border: 1.5px solid #22201D;
+      background: #E7E2D8;
+      padding: 4px 10px;
+      font-size: 11px;
+      letter-spacing: 1px;
+      margin-bottom: 14px;
+    }
+    h1 {
+      font-family: Georgia, serif;
+      font-size: 52px;
+      margin: 0 0 6px 0;
+      letter-spacing: -1px;
+    }
+    p.sub {
+      font-size: 12px;
+      color: #767166;
+      margin: 0 0 24px 0;
+    }
+    form {
+      width: 100%;
+      max-width: 480px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    input[type="text"] {
+      width: 100%;
+      box-sizing: border-box;
+      padding: 12px 14px;
+      font-size: 15px;
+      font-family: monospace;
+      background: #F8F6F1;
+      color: #181715;
+      border: 2px solid #22201D;
+      box-shadow: 3px 3px 0 #22201D;
+      outline: none;
+    }
+    button {
+      align-self: center;
+      padding: 10px 22px;
+      font-size: 13px;
+      font-weight: bold;
+      font-family: monospace;
+      background: #181715;
+      color: #F8F6F1;
+      border: 2px solid #22201D;
+      box-shadow: 2px 2px 0 #767166;
+      cursor: pointer;
+    }
+    .info {
+      margin-top: 32px;
+      max-width: 480px;
+      border: 1.5px solid #22201D;
+      background: #F8F6F1;
+      padding: 12px;
+      font-size: 11px;
+      line-height: 1.5;
+      color: #48453E;
+    }
+  </style>
+</head>
+<body>
+  <div class="badge">PAPERSCREEN E-INK • ODAK TARAYICISI</div>
+  <h1>Google</h1>
+  <p class="sub">Varsayılan Ana Sayfa</p>
+  <form action="https://www.google.com/search" method="GET">
+    <input type="text" name="q" placeholder="Google'da ara..." autofocus required />
+    <button type="submit">Google'da Ara</button>
+  </form>
+  <div class="info">
+    <strong>Kilitli Kalkan Aktif:</strong> YouTube, X, TikTok, Instagram ve diğer sosyal medya platformları kalıcı olarak engellidir. Gün içinde gezilen tüm siteler sağ üstteki <strong>✉</strong> düğmesinden belirlediğiniz mail adreslerine iletilir.
+  </div>
+</body>
+</html>

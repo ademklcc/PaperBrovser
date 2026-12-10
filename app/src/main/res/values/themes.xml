@@ -1,0 +1,7 @@
+<resources>
+    <style name="Theme.PaperScreen" parent="Theme.Material3.Light.NoActionBar">
+        <item name="android:statusBarColor">#E7E2D8</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:navigationBarColor">#E7E2D8</item>
+    </style>
+</resources>

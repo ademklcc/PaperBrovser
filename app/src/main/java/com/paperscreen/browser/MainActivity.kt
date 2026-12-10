@@ -310,14 +310,13 @@ class MainActivity : AppCompatActivity() {
             webView.reload()
         }
         swipeRefresh.setOnChildScrollUpCallback { _, _ ->
-            webView.scrollY > 0
+            webView.scrollY > 0 || topChrome.visibility != View.VISIBLE
         }
         webContainer = findViewById(R.id.webContainer)
         urlInput = findViewById(R.id.urlInput)
         statusText = findViewById(R.id.statusText)
         btnTabs = findViewById(R.id.btnTabs)
 
-        val btnLens: View = findViewById(R.id.btnLens)
         val btnGo: Button = findViewById(R.id.btnGo)
         val btnBack: View = findViewById(R.id.btnBack)
         val btnForward: View = findViewById(R.id.btnForward)
@@ -326,7 +325,6 @@ class MainActivity : AppCompatActivity() {
         val btnReload: View = findViewById(R.id.btnReload)
         val btnParentMenu: Button = findViewById(R.id.btnParentMenu)
 
-        btnLens.setOnClickListener { openGoogleLensDialog() }
         val btnQr: View = findViewById(R.id.btnQr)
         btnQr.setOnClickListener {
             val options = ScanOptions().apply {
@@ -393,8 +391,10 @@ class MainActivity : AppCompatActivity() {
             FrameLayout.LayoutParams.MATCH_PARENT
         )
         wv.setBackgroundColor(Color.parseColor("#F2EFE9"))
-        var lastTouchY = 0f
+        var lastTouchRawY = 0f
         var touchMovedDelta = 0f
+        var lastChromeToggleMs = 0L
+        val toggleThresholdPx = 44f * resources.displayMetrics.density
         wv.setOnTouchListener { _, event ->
             if (!isAutoHideToolbar) {
                 if (topChrome.visibility != View.VISIBLE) topChrome.visibility = View.VISIBLE
@@ -402,19 +402,24 @@ class MainActivity : AppCompatActivity() {
             }
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
-                    lastTouchY = event.y
+                    lastTouchRawY = event.rawY
                     touchMovedDelta = 0f
                 }
                 MotionEvent.ACTION_MOVE -> {
-                    val dy = event.y - lastTouchY
-                    lastTouchY = event.y
+                    val dy = event.rawY - lastTouchRawY
+                    lastTouchRawY = event.rawY
                     touchMovedDelta += dy
-                    if (touchMovedDelta < -45f && topChrome.visibility == View.VISIBLE) {
-                        topChrome.visibility = View.GONE
-                        touchMovedDelta = 0f
-                    } else if (touchMovedDelta > 45f && topChrome.visibility != View.VISIBLE) {
-                        topChrome.visibility = View.VISIBLE
-                        touchMovedDelta = 0f
+                    val now = System.currentTimeMillis()
+                    if (now - lastChromeToggleMs > 450L) {
+                        if (touchMovedDelta < -toggleThresholdPx && topChrome.visibility == View.VISIBLE) {
+                            topChrome.visibility = View.GONE
+                            lastChromeToggleMs = now
+                            touchMovedDelta = 0f
+                        } else if (touchMovedDelta > toggleThresholdPx && topChrome.visibility != View.VISIBLE) {
+                            topChrome.visibility = View.VISIBLE
+                            lastChromeToggleMs = now
+                            touchMovedDelta = 0f
+                        }
                     }
                 }
             }
@@ -632,46 +637,6 @@ class MainActivity : AppCompatActivity() {
             }
             .setNeutralButton("Aktif Sekmeyi Kapat") { _, _ ->
                 closeTab(activeTabIndex)
-            }
-            .setNegativeButton("İptal", null)
-            .show()
-    }
-
-    private fun openGoogleLensDialog() {
-        val options = arrayOf(
-            "Google Lens Uygulamasını Aç",
-            "Tarayıcıda Kamera / Görsel ile Ara"
-        )
-        AlertDialog.Builder(this)
-            .setTitle("Google Lens")
-            .setItems(options) { _, which ->
-                if (which == 0) {
-                    val candidates = listOfNotNull(
-                        Intent(Intent.ACTION_VIEW, Uri.parse("google://lens")).setPackage("com.google.ar.lens"),
-                        Intent(Intent.ACTION_VIEW, Uri.parse("google://lens")).setPackage("com.google.android.googlequicksearchbox"),
-                        Intent(Intent.ACTION_VIEW, Uri.parse("https://lens.google.com/")).setPackage("com.google.ar.lens"),
-                        Intent().setComponent(ComponentName("com.google.android.googlequicksearchbox", "com.google.android.apps.search.lens.LensActivity")),
-                        packageManager.getLaunchIntentForPackage("com.google.ar.lens"),
-                        packageManager.getLaunchIntentForPackage("com.google.android.googlequicksearchbox")
-                    )
-                    var launched = false
-                    for (intent in candidates) {
-                        try {
-                            if (intent.resolveActivity(packageManager) != null) {
-                                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                startActivity(intent)
-                                launched = true
-                                break
-                            }
-                        } catch (_: Exception) {}
-                    }
-                    if (!launched) {
-                        Toast.makeText(this, "Cihazda Google Lens uygulaması yok; tarayıcıda görsel arama açılıyor.", Toast.LENGTH_SHORT).show()
-                        webView.loadUrl("https://images.google.com/")
-                    }
-                } else {
-                    webView.loadUrl("https://images.google.com/")
-                }
             }
             .setNegativeButton("İptal", null)
             .show()

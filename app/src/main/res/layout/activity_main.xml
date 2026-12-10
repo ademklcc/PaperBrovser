@@ -89,16 +89,6 @@
                 android:inputType="textUri"
                 android:fontFamily="monospace" />
 
-            <ImageButton
-                android:id="@+id/btnLens"
-                android:layout_width="42dp"
-                android:layout_height="38dp"
-                android:layout_marginStart="6dp"
-                android:src="@drawable/ic_nav_lens"
-                android:scaleType="centerInside"
-                android:padding="8dp"
-                android:background="@drawable/retro_btn_paper"
-                android:contentDescription="Google Lens" />
 
             <androidx.appcompat.widget.AppCompatButton
                 android:id="@+id/btnGo"

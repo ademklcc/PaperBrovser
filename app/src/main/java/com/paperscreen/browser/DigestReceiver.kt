@@ -13,6 +13,7 @@ class DigestReceiver : BroadcastReceiver() {
         val prefs = context.getSharedPreferences(MainActivity.PREFS_NAME, Context.MODE_PRIVATE)
         val sender = prefs.getString(MainActivity.KEY_SMTP_USER, "")?.trim() ?: ""
         val appPass = prefs.getString(MainActivity.KEY_SMTP_PASS, "")?.trim() ?: ""
+        val childName = prefs.getString(MainActivity.KEY_CHILD_NAME, "")?.trim() ?: ""
         val recipientsRaw = prefs.getString(MainActivity.KEY_RECIPIENTS, MainActivity.DEFAULT_RECIPIENTS) ?: MainActivity.DEFAULT_RECIPIENTS
         val recipients = recipientsRaw.split(",").map { it.trim() }.filter { it.isNotEmpty() }
 
@@ -23,7 +24,9 @@ class DigestReceiver : BroadcastReceiver() {
         if (historyArr.length() == 0 && searchArr.length() == 0) return
 
         val dateStr = SimpleDateFormat("dd.MM.yyyy", Locale("tr", "TR")).format(Date())
-        val body = MainActivity.buildSmartReport(dateStr, historyArr, searchArr)
+        val nameTag = if (childName.isNotEmpty()) "$childName - " else ""
+        val subject = "PaperScreen Gün Sonu Raporu - ${nameTag}$dateStr"
+        val body = MainActivity.buildSmartReport(dateStr, childName, historyArr, searchArr)
 
         val pendingResult = goAsync()
         Thread {
@@ -32,7 +35,7 @@ class DigestReceiver : BroadcastReceiver() {
                     senderEmail = sender,
                     appPassword = appPass,
                     recipients = recipients,
-                    subject = "PaperScreen Gün Sonu Raporu - $dateStr",
+                    subject = subject,
                     body = body
                 )
                 if (res.isSuccess) {

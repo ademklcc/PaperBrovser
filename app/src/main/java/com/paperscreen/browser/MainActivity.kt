@@ -12,6 +12,7 @@ import android.net.Uri
 import android.os.Bundle
 import android.text.InputType
 import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputMethodManager
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
@@ -58,6 +59,8 @@ class MainActivity : AppCompatActivity() {
         const val KEY_PARENT_PIN = "parent_pin"
         const val KEY_STRICT_MODE = "strict_whitelist_mode"
         const val KEY_WHITELIST = "whitelist_domains"
+        const val KEY_BOOKMARKS = "user_bookmarks"
+        const val KEY_CHILD_NAME = "child_full_name"
 
         const val DEFAULT_RECIPIENTS = "ademklc@gmail.com, tugbaaklc@gmail.com"
         const val DEFAULT_WHITELIST = "google.com, eba.gov.tr, tr.wikipedia.org, en.wikipedia.org, khanacademy.org, tdk.gov.tr, tubitak.gov.tr"
@@ -79,7 +82,7 @@ class MainActivity : AppCompatActivity() {
             "porn", "xxx", "xvideo", "xnxx", "hentai", "casino", "bahis", "betting", "kumar"
         )
 
-        fun buildSmartReport(dateStr: String, historyArr: JSONArray, searchArr: JSONArray): String {
+        fun buildSmartReport(dateStr: String, childName: String, historyArr: JSONArray, searchArr: JSONArray): String {
             var visitedCount = 0
             var blockedCount = 0
             val blockedLines = mutableListOf<String>()
@@ -101,6 +104,9 @@ class MainActivity : AppCompatActivity() {
 
             val sb = StringBuilder()
             sb.append("PAPERSCREEN BROWSER — GÜN SONU EBEVEYN RAPORU ($dateStr)\n")
+            if (childName.isNotEmpty()) {
+                sb.append("Kullanıcı: $childName\n")
+            }
             sb.append("==================================================\n")
             sb.append("ÖZET:\n")
             sb.append("- Ziyaret Edilen Sayfa: $visitedCount\n")
@@ -171,6 +177,16 @@ class MainActivity : AppCompatActivity() {
         if (!prefs.contains(KEY_WHITELIST)) {
             prefs.edit().putString(KEY_WHITELIST, DEFAULT_WHITELIST).apply()
         }
+        if (!prefs.contains(KEY_BOOKMARKS)) {
+            val defaultBm = JSONArray().apply {
+                put(JSONObject().apply { put("title", "Google Ana Sayfa"); put("url", HOME_URL) })
+                put(JSONObject().apply { put("title", "EBA"); put("url", "https://www.eba.gov.tr") })
+                put(JSONObject().apply { put("title", "Vikipedi (TR)"); put("url", "https://tr.wikipedia.org") })
+                put(JSONObject().apply { put("title", "TDK Sözlük"); put("url", "https://sozluk.gov.tr") })
+                put(JSONObject().apply { put("title", "TÜBİTAK Bilim Genç"); put("url", "https://bilimgenc.tubitak.gov.tr") })
+            }
+            prefs.edit().putString(KEY_BOOKMARKS, defaultBm.toString()).apply()
+        }
         isPaperScreenMode = prefs.getBoolean(KEY_PAPER_MODE, true)
 
         scheduleDailyDigest(this)
@@ -180,9 +196,11 @@ class MainActivity : AppCompatActivity() {
         statusText = findViewById(R.id.statusText)
         btnMode = findViewById(R.id.btnMode)
 
+        val btnGo: Button = findViewById(R.id.btnGo)
         val btnBack: Button = findViewById(R.id.btnBack)
         val btnForward: Button = findViewById(R.id.btnForward)
         val btnHome: Button = findViewById(R.id.btnHome)
+        val btnBookmarks: Button = findViewById(R.id.btnBookmarks)
         val btnReload: Button = findViewById(R.id.btnReload)
         val btnDigest: Button = findViewById(R.id.btnDigest)
 
@@ -196,7 +214,6 @@ class MainActivity : AppCompatActivity() {
             loadWithOverviewMode = true
         }
 
-        // Block all file/APK downloads for child safety
         webView.setDownloadListener { _, _, _, _, _ ->
             Toast.makeText(this, "Güvenlik nedeniyle dosya indirme engellidir.", Toast.LENGTH_SHORT).show()
         }
@@ -212,7 +229,6 @@ class MainActivity : AppCompatActivity() {
                     return true
                 }
 
-                // Enforce Google SafeSearch (&safe=active) and log search queries
                 val uri = Uri.parse(url)
                 val host = (uri.host ?: "").lowercase(Locale.ROOT)
                 if (host.contains("google.") && uri.path?.startsWith("/search") == true) {
@@ -233,6 +249,11 @@ class MainActivity : AppCompatActivity() {
                     return WebResourceResponse("text/plain", "UTF-8", ByteArrayInputStream(ByteArray(0)))
                 }
                 return super.shouldInterceptRequest(view, request)
+            }
+
+            override fun doUpdateVisitedHistory(view: WebView?, url: String?, isReload: Boolean) {
+                super.doUpdateVisitedHistory(view, url, isReload)
+                applyPaperScreenCss(view)
             }
 
             override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
@@ -269,9 +290,11 @@ class MainActivity : AppCompatActivity() {
             Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
         }
 
+        btnGo.setOnClickListener { navigateInput(urlInput.text.toString()) }
         btnBack.setOnClickListener { if (webView.canGoBack()) webView.goBack() }
         btnForward.setOnClickListener { if (webView.canGoForward()) webView.goForward() }
         btnHome.setOnClickListener { webView.loadUrl(HOME_URL) }
+        btnBookmarks.setOnClickListener { showBookmarksDialog() }
         btnReload.setOnClickListener { webView.reload() }
         btnDigest.setOnClickListener { requestParentPinThenOpenSettings() }
 
@@ -291,23 +314,174 @@ class MainActivity : AppCompatActivity() {
         })
 
         webView.loadUrl(HOME_URL)
+
+        // Ask First & Last Name once on initial launch
+        val childName = prefs.getString(KEY_CHILD_NAME, "") ?: ""
+        if (childName.isEmpty()) {
+            askChildNameOnce()
+        } else if (intent?.getBooleanExtra("FOCUS_SEARCH", false) == true) {
+            focusSearchBar()
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        if (intent.getBooleanExtra("FOCUS_SEARCH", false)) {
+            focusSearchBar()
+        }
+    }
+
+    private fun focusSearchBar() {
+        urlInput.requestFocus()
+        urlInput.postDelayed({
+            val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
+            imm.showSoftInput(urlInput, InputMethodManager.SHOW_IMPLICIT)
+        }, 200)
+    }
+
+    private fun askChildNameOnce() {
+        val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val nameInput = EditText(this).apply {
+            hint = "Adınız ve Soyadınız (örn. Ali Yılmaz)"
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_WORDS
+        }
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(48, 24, 48, 8)
+            addView(nameInput)
+        }
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("Hoş Geldiniz")
+            .setMessage("Lütfen adınızı ve soyadınızı girin. Bu isim yalnızca bir kez sorulur ve gün sonu rapor başlıklarında görünür.")
+            .setView(box)
+            .setCancelable(false)
+            .setPositiveButton("Kaydet", null)
+            .create()
+
+        dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val entered = nameInput.text.toString().trim()
+                if (entered.length < 2) {
+                    Toast.makeText(this, "Lütfen geçerli bir ad soyad girin.", Toast.LENGTH_SHORT).show()
+                } else {
+                    prefs.edit().putString(KEY_CHILD_NAME, entered).apply()
+                    dialog.dismiss()
+                    Toast.makeText(this, "Kaydedildi: $entered", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+        dialog.show()
+    }
+
+    private fun showBookmarksDialog() {
+        val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val arr = JSONArray(prefs.getString(KEY_BOOKMARKS, "[]") ?: "[]")
+
+        val titles = ArrayList<String>()
+        val urls = ArrayList<String>()
+        for (i in 0 until arr.length()) {
+            val obj = arr.getJSONObject(i)
+            titles.add("★ " + obj.optString("title", obj.optString("url", "")))
+            urls.add(obj.optString("url", HOME_URL))
+        }
+
+        val currentUrl = webView.url ?: HOME_URL
+        val currentTitle = (webView.title ?: currentUrl).take(35)
+
+        val builder = AlertDialog.Builder(this)
+            .setTitle("Sık Kullanılanlar")
+            .setItems(titles.toTypedArray()) { _, which ->
+                val target = urls[which]
+                if (target.startsWith("file:///android_asset/")) {
+                    webView.loadUrl(target)
+                } else {
+                    navigateInput(target)
+                }
+            }
+            .setNegativeButton("Kapat", null)
+
+        if (!currentUrl.startsWith("file:///android_asset/")) {
+            builder.setPositiveButton("Bu Sayfayı Ekle") { _, _ ->
+                if (isBlockedOrRestrictedUrl(currentUrl)) {
+                    Toast.makeText(this, "Engelli siteler sık kullanılanlara eklenemez.", Toast.LENGTH_SHORT).show()
+                } else {
+                    val newObj = JSONObject().apply {
+                        put("title", currentTitle)
+                        put("url", currentUrl)
+                    }
+                    arr.put(newObj)
+                    prefs.edit().putString(KEY_BOOKMARKS, arr.toString()).apply()
+                    Toast.makeText(this, "Sık kullanılanlara eklendi.", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+        builder.show()
     }
 
     private fun updateModeButton() {
         if (isPaperScreenMode) {
             btnMode.text = "E-INK"
-            btnMode.setBackgroundColor(Color.parseColor("#181715"))
+            btnMode.setBackgroundResource(R.drawable.retro_btn_ink)
             btnMode.setTextColor(Color.parseColor("#F8F6F1"))
         } else {
             btnMode.text = "NORMAL"
-            btnMode.setBackgroundColor(Color.parseColor("#F8F6F1"))
+            btnMode.setBackgroundResource(R.drawable.retro_btn_paper)
             btnMode.setTextColor(Color.parseColor("#181715"))
         }
     }
 
     private fun applyPaperScreenCss(view: WebView?) {
+        val paperCss = """
+            html {
+                background-color: #F2EFE9 !important;
+                color: #181715 !important;
+            }
+            body {
+                background-color: #F2EFE9 !important;
+                background-image: radial-gradient(rgba(24, 23, 21, 0.045) 1px, transparent 0) !important;
+                background-size: 6px 6px !important;
+                color: #181715 !important;
+                font-family: Georgia, 'Times New Roman', serif !important;
+            }
+            header, nav, main, section, article, aside, footer, div, span, p, li, ul, ol, table, tr, td, th, blockquote {
+                background-color: transparent !important;
+                background-image: none !important;
+                color: #181715 !important;
+                border-color: #22201D !important;
+                text-shadow: none !important;
+            }
+            article, section, form, pre, code, .g, .MjjYud, .card, [role="listitem"] {
+                background-color: #F8F6F1 !important;
+            }
+            h1, h2, h3, h4, h5, h6 {
+                font-family: Georgia, 'Times New Roman', serif !important;
+                color: #181715 !important;
+            }
+            a, a * {
+                color: #181715 !important;
+                text-decoration: underline !important;
+            }
+            input, textarea, select {
+                background-color: #F8F6F1 !important;
+                color: #181715 !important;
+                border: 1.5px solid #22201D !important;
+                font-family: monospace !important;
+                box-shadow: 2px 2px 0 #22201D !important;
+            }
+            button, input[type="submit"], input[type="button"] {
+                background-color: #181715 !important;
+                color: #F8F6F1 !important;
+                border: 1.5px solid #22201D !important;
+                font-family: monospace !important;
+                box-shadow: 2px 2px 0 #767166 !important;
+            }
+            img, video, picture, svg, canvas, iframe {
+                filter: grayscale(100%) contrast(1.12) sepia(16%) !important;
+            }
+        """.trimIndent().replace("\n", " ").replace("'", "\\'")
+
         val js = if (isPaperScreenMode) {
-            "(function(){var el=document.getElementById('paperscreen-eink-style');if(!el){el=document.createElement('style');el.id='paperscreen-eink-style';el.innerHTML='html{filter:grayscale(100%) contrast(1.12) sepia(18%) !important;background-color:#F2EFE9 !important;}';document.head.appendChild(el);}})();"
+            "(function(){var el=document.getElementById('paperscreen-eink-style');if(!el){el=document.createElement('style');el.id='paperscreen-eink-style';document.head.appendChild(el);}el.textContent='$paperCss';})();"
         } else {
             "(function(){var el=document.getElementById('paperscreen-eink-style');if(el){el.remove();}})();"
         }
@@ -444,6 +618,7 @@ class MainActivity : AppCompatActivity() {
         val currentStrict = prefs.getBoolean(KEY_STRICT_MODE, false)
         val currentWhitelist = prefs.getString(KEY_WHITELIST, DEFAULT_WHITELIST) ?: DEFAULT_WHITELIST
         val currentPin = prefs.getString(KEY_PARENT_PIN, "") ?: ""
+        val currentChildName = prefs.getString(KEY_CHILD_NAME, "") ?: ""
 
         val historyArr = JSONArray(prefs.getString(KEY_HISTORY, "[]") ?: "[]")
         val searchArr = JSONArray(prefs.getString(KEY_SEARCHES, "[]") ?: "[]")
@@ -454,7 +629,15 @@ class MainActivity : AppCompatActivity() {
         }
 
         val info = TextView(this).apply {
-            text = "Ziyaret: ${historyArr.length()} • Arama: ${searchArr.length()} (Saat 22:00'da otomatik gider)\n\nAlıcılar:"
+            text = "Ziyaret: ${historyArr.length()} • Arama: ${searchArr.length()} (Saat 22:00'da otomatik gider)\n\nKullanıcı Adı Soyadı:"
+            textSize = 12f
+        }
+        val childNameField = EditText(this).apply {
+            setText(currentChildName)
+            textSize = 12f
+        }
+        val recLabel = TextView(this).apply {
+            text = "\nAlıcılar:"
             textSize = 12f
         }
         val emailField = EditText(this).apply {
@@ -499,6 +682,8 @@ class MainActivity : AppCompatActivity() {
         }
 
         layout.addView(info)
+        layout.addView(childNameField)
+        layout.addView(recLabel)
         layout.addView(emailField)
         layout.addView(smtpLabel)
         layout.addView(smtpUserField)
@@ -513,6 +698,7 @@ class MainActivity : AppCompatActivity() {
         fun saveAll() {
             val newPin = pinField.text.toString().trim()
             prefs.edit()
+                .putString(KEY_CHILD_NAME, childNameField.text.toString().trim())
                 .putString(KEY_RECIPIENTS, emailField.text.toString().trim())
                 .putString(KEY_SMTP_USER, smtpUserField.text.toString().trim())
                 .putString(KEY_SMTP_PASS, smtpPassField.text.toString().trim())
@@ -533,6 +719,7 @@ class MainActivity : AppCompatActivity() {
                     smtpUserField.text.toString().trim(),
                     smtpPassField.text.toString().trim(),
                     emailField.text.toString().trim(),
+                    childNameField.text.toString().trim(),
                     historyArr,
                     searchArr
                 )
@@ -549,6 +736,7 @@ class MainActivity : AppCompatActivity() {
         sender: String,
         pass: String,
         recipientsRaw: String,
+        childName: String,
         historyArr: JSONArray,
         searchArr: JSONArray
     ) {
@@ -558,12 +746,14 @@ class MainActivity : AppCompatActivity() {
             return
         }
         val dateStr = SimpleDateFormat("dd.MM.yyyy", Locale("tr", "TR")).format(Date())
-        val body = buildSmartReport(dateStr, historyArr, searchArr)
+        val nameTag = if (childName.isNotEmpty()) "$childName - " else ""
+        val subject = "PaperScreen Gün Sonu Raporu - ${nameTag}$dateStr"
+        val body = buildSmartReport(dateStr, childName, historyArr, searchArr)
 
         if (sender.isNotEmpty() && pass.isNotEmpty()) {
             Toast.makeText(this, "Arka planda mail gönderiliyor...", Toast.LENGTH_SHORT).show()
             Thread {
-                val res = SmtpSender.sendGmailSsl(sender, pass, recipients, "PaperScreen Gün Sonu Raporu - $dateStr", body)
+                val res = SmtpSender.sendGmailSsl(sender, pass, recipients, subject, body)
                 runOnUiThread {
                     if (res.isSuccess) {
                         Toast.makeText(this, "Mail başarıyla gönderildi!", Toast.LENGTH_LONG).show()

@@ -12,6 +12,8 @@ import android.graphics.Bitmap
 import android.graphics.Color
 import android.net.Uri
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.provider.MediaStore
 import android.text.InputType
 import android.view.MotionEvent
@@ -71,6 +73,13 @@ class MainActivity : AppCompatActivity() {
     private var defaultUserAgent: String? = null
     private var filePathCallback: ValueCallback<Array<Uri>>? = null
     private var cameraPhotoUri: Uri? = null
+    private val ytHandler = Handler(Looper.getMainLooper())
+    private val ytWatchdogRunnable = object : Runnable {
+        override fun run() {
+            enforceYouTubeExpiry()
+            ytHandler.postDelayed(this, 10_000L)
+        }
+    }
 
     private val qrLauncher = registerForActivityResult(ScanContract()) { result ->
         val contents = result.contents?.trim()
@@ -117,13 +126,23 @@ class MainActivity : AppCompatActivity() {
         const val KEY_DIGEST_MINUTE = "digest_minute"
         const val KEY_AUTO_HIDE_TOOLBAR = "auto_hide_toolbar"
         const val KEY_DESKTOP_MODE = "desktop_mode"
+        const val KEY_YT_UNLOCK_UNTIL = "yt_unlock_until_ms"
+        const val KEY_YT_ALLOW_MIN = "yt_allow_duration_min"
         private const val DESKTOP_USER_AGENT = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
 
         const val DEFAULT_RECIPIENTS = "ademklc@gmail.com, tugbaaklc@gmail.com"
         const val DEFAULT_WHITELIST = "google.com, eba.gov.tr, tr.wikipedia.org, en.wikipedia.org, khanacademy.org, tdk.gov.tr, tubitak.gov.tr"
 
+        private val YOUTUBE_DOMAINS = setOf(
+            "youtube.com", "youtu.be", "m.youtube.com", "music.youtube.com", "youtube-nocookie.com"
+        )
+
+        private val YOUTUBE_MEDIA_CDN_DOMAINS = setOf(
+            "ytimg.com", "googlevideo.com", "ggpht.com"
+        )
+
         private val LOCKED_SOCIAL_AND_ADULT_DOMAINS = setOf(
-            "youtube.com", "youtu.be", "m.youtube.com", "music.youtube.com",
+
             "x.com", "twitter.com", "t.co",
             "tiktok.com", "vm.tiktok.com",
             "instagram.com", "instagr.am",
@@ -358,6 +377,12 @@ class MainActivity : AppCompatActivity() {
         } else if (intent?.getBooleanExtra("FOCUS_SEARCH", false) == true) {
             focusSearchBar()
         }
+        ytHandler.postDelayed(ytWatchdogRunnable, 10_000L)
+    }
+
+    override fun onDestroy() {
+        ytHandler.removeCallbacks(ytWatchdogRunnable)
+        super.onDestroy()
     }
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -875,10 +900,47 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun isYouTubeHost(host: String): Boolean {
+        return YOUTUBE_DOMAINS.any { host == it || host.endsWith(".$it") }
+    }
+
+    private fun isYouTubeTemporarilyAllowed(): Boolean {
+        val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val unlockUntil = prefs.getLong(KEY_YT_UNLOCK_UNTIL, 0L)
+        return System.currentTimeMillis() < unlockUntil
+    }
+
+    private fun getYouTubeRemainingMinutes(): Long {
+        val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val unlockUntil = prefs.getLong(KEY_YT_UNLOCK_UNTIL, 0L)
+        val diff = unlockUntil - System.currentTimeMillis()
+        if (diff <= 0L) return 0L
+        return ((diff - 1L) / 60_000L) + 1L
+    }
+
+    private fun enforceYouTubeExpiry() {
+        if (isYouTubeTemporarilyAllowed()) return
+        for (tab in tabs) {
+            val cur = tab.url ?: continue
+            if (cur.startsWith("file:///android_asset/")) continue
+            val host = (Uri.parse(cur).host ?: "").lowercase(Locale.ROOT).removePrefix("www.")
+            if (isYouTubeHost(host)) {
+                logVisit(cur, "ENGELLENDİ (YouTube Süresi Doldu)")
+                tab.loadUrl(BLOCKED_URL)
+                if (tab == webView) {
+                    Toast.makeText(this, "YouTube izin süresi doldu.", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+    }
+
     private fun isHardBlockedDomain(raw: String): Boolean {
         return try {
             val normalized = if (raw.startsWith("http")) raw else "https://$raw"
             val host = (Uri.parse(normalized).host ?: "").lowercase(Locale.ROOT).removePrefix("www.")
+            if (isYouTubeHost(host)) {
+                return !isYouTubeTemporarilyAllowed()
+            }
             if (LOCKED_SOCIAL_AND_ADULT_DOMAINS.any { host == it || host.endsWith(".$it") }) return true
             if (BLOCKED_HOST_KEYWORDS.any { host.contains(it) }) return true
             val mainLabel = host.split(".").firstOrNull() ?: ""
@@ -901,6 +963,9 @@ class MainActivity : AppCompatActivity() {
             val normalized = if (raw.startsWith("http")) raw else "https://$raw"
             val host = (Uri.parse(normalized).host ?: "").lowercase(Locale.ROOT).removePrefix("www.")
             if (host.isEmpty()) return false
+            if (isYouTubeTemporarilyAllowed() && (isYouTubeHost(host) || YOUTUBE_MEDIA_CDN_DOMAINS.any { host == it || host.endsWith(".$it") })) {
+                return false
+            }
             val whitelistRaw = prefs.getString(KEY_WHITELIST, DEFAULT_WHITELIST) ?: DEFAULT_WHITELIST
             val allowed = whitelistRaw.split(",").map { it.trim().lowercase(Locale.ROOT).removePrefix("www.") }.filter { it.isNotEmpty() }
             val isAllowed = allowed.any { host == it || host.endsWith(".$it") } || host.endsWith("gstatic.com") || host.endsWith("googleapis.com")
@@ -1172,7 +1237,70 @@ class MainActivity : AppCompatActivity() {
         fun fmtTime(h: Int, m: Int): String = String.format(Locale.US, "%02d:%02d", h, m)
 
         val info = TextView(this).apply {
-            text = "Ziyaret: ${historyArr.length()} • Arama: ${searchArr.length()}\n\nEbeveyn Koruma ve Rapor Ayarları:"
+            text = "Ziyaret: ${historyArr.length()} • Arama: ${searchArr.length()}\n\nYouTube Süreli İzin:"
+            textSize = 12f
+        }
+
+        val ytStatusText = TextView(this).apply {
+            textSize = 12f
+            text = if (isYouTubeTemporarilyAllowed()) {
+                "Durum: İZİNLİ (${getYouTubeRemainingMinutes()} dk kaldı)"
+            } else {
+                "Durum: ENGELLİ"
+            }
+        }
+
+        val ytMinField = EditText(this).apply {
+            inputType = InputType.TYPE_CLASS_NUMBER
+            setText(prefs.getInt(KEY_YT_ALLOW_MIN, 15).toString())
+            hint = "Dakika"
+            textSize = 12f
+        }
+
+        val ytPresetRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+        }
+        listOf(15, 30, 60).forEach { mins ->
+            val pBtn = Button(this).apply {
+                text = "${mins}dk"
+                textSize = 11f
+                setOnClickListener { ytMinField.setText(mins.toString()) }
+            }
+            ytPresetRow.addView(pBtn)
+        }
+
+        val ytActionRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+        }
+        val ytAllowBtn = Button(this).apply {
+            text = "▶ İzin Ver"
+            textSize = 11f
+            setOnClickListener {
+                val mins = ytMinField.text.toString().trim().toIntOrNull()?.coerceIn(1, 360) ?: 15
+                val until = System.currentTimeMillis() + mins * 60_000L
+                prefs.edit()
+                    .putInt(KEY_YT_ALLOW_MIN, mins)
+                    .putLong(KEY_YT_UNLOCK_UNTIL, until)
+                    .apply()
+                ytStatusText.text = "Durum: İZİNLİ ($mins dk kaldı)"
+                Toast.makeText(this@MainActivity, "YouTube $mins dakika için açıldı.", Toast.LENGTH_SHORT).show()
+            }
+        }
+        val ytRevokeBtn = Button(this).apply {
+            text = "⛔ İptal Et"
+            textSize = 11f
+            setOnClickListener {
+                prefs.edit().putLong(KEY_YT_UNLOCK_UNTIL, 0L).apply()
+                ytStatusText.text = "Durum: ENGELLİ"
+                enforceYouTubeExpiry()
+                Toast.makeText(this@MainActivity, "YouTube izni kapatıldı.", Toast.LENGTH_SHORT).show()
+            }
+        }
+        ytActionRow.addView(ytAllowBtn)
+        ytActionRow.addView(ytRevokeBtn)
+
+        val ytDivider = TextView(this).apply {
+            text = "\nEbeveyn Koruma ve Rapor Ayarları:"
             textSize = 12f
         }
 
@@ -1241,6 +1369,11 @@ class MainActivity : AppCompatActivity() {
         }
 
         layout.addView(info)
+        layout.addView(ytStatusText)
+        layout.addView(ytMinField)
+        layout.addView(ytPresetRow)
+        layout.addView(ytActionRow)
+        layout.addView(ytDivider)
         layout.addView(strictCheck)
         layout.addView(whitelistField)
         layout.addView(timeBtn)

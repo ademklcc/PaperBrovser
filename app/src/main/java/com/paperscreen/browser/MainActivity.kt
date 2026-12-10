@@ -202,8 +202,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         val info = TextView(this).apply {
-            text = "Bugün kaydedilen ziyaret/deneme sayısı: ${historyArr.length()}
-Alıcı e-posta adreslerini virgülle ayırarak girin:"
+            text = "Bugün kaydedilen ziyaret/deneme sayısı: ${historyArr.length()}\nAlıcı e-posta adreslerini virgülle ayırarak girin:"
             textSize = 13f
         }
         val emailField = EditText(this).apply {
@@ -235,13 +234,10 @@ Alıcı e-posta adreslerini virgülle ayırarak girin:"
             return
         }
         val sb = StringBuilder()
-        sb.append("PaperScreen Browser - Gün Sonu Ziyaret Raporu
-
-")
+        sb.append("PaperScreen Browser - Gün Sonu Ziyaret Raporu\n\n")
         for (i in 0 until historyArr.length()) {
             val item = historyArr.getJSONObject(i)
-            sb.append("${i + 1}. [${item.getString("time")}] [${item.getString("status")}] ${item.getString("url")}
-")
+            sb.append("${i + 1}. [${item.getString("time")}] [${item.getString("status")}] ${item.getString("url")}\n")
         }
 
         val intent = Intent(Intent.ACTION_SENDTO).apply {
